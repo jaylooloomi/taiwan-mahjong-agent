@@ -1,4 +1,4 @@
-// 從 data/ 的成績檔重算 docs/riichi-ranking.md 的表格（印出 Markdown，貼進文件）。
+// 從 data/ 的成績檔重算 docs/riichi-experiments.md 的表格（印出 Markdown，貼進文件）。
 //   node scripts/riichi-lab/bench/rank.js
 // 差異都是同一副牌山成對比較；一桌沒有基準的牌山不算。
 import { existsSync, readFileSync } from 'node:fs';

@@ -14,10 +14,10 @@ import { createEncoder } from './encoder.js';
 // 46 格動作：0–33 打（或槓）那種牌、34–36 打赤五，其餘依序是
 const REACH = 37, CHI = 38, PON = 41, KAN = 42, WIN = 43, ABORT = 44, PASS = 45;
 
-/** 裁判是先打牌再翻寶牌，模型要的是先翻再打 @param {any[]} events */
+/** 裁判在明槓、加槓後是先打牌（或再加槓）才翻寶牌，模型要的是先翻 @param {any[]} events */
 export function orderEvents(events) {
   const out = [];
-  for (const e of events) if (e.type === 'dora' && out.at(-1)?.type === 'dahai') out.splice(-1, 0, e); else out.push(e);
+  for (const e of events) if (e.type === 'dora' && ['dahai', 'kakan'].includes(out.at(-1)?.type)) out.splice(-1, 0, e); else out.push(e);
   return out;
 }
 

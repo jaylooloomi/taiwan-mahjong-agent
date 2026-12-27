@@ -22,7 +22,8 @@ test('46 格的位置：三元牌是白發中，赤五另外一格', () => {
   assert.equal(slotOf({ type: 'chi', pai: '9m', consumed: ['7m', '8m'] }), 40);
 });
 
-test('明槓之後翻的寶牌排到打牌前面', () => {
+test('明槓、加槓之後翻的寶牌排到打牌（或再加槓）前面', () => {
+  assert.deepEqual(orderEvents([{ type: 'kakan' }, { type: 'dora' }]).map((e) => e.type), ['dora', 'kakan']);
   assert.deepEqual(orderEvents([{ type: 'dahai' }, { type: 'dora' }, { type: 'tsumo' }]).map((e) => e.type), ['dora', 'dahai', 'tsumo']);
 });
 

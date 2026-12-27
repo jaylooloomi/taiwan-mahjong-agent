@@ -43,7 +43,7 @@
 <sub>3D 流程示意｜神來也麻將只操作自己的座位。練習沙盒開啟代打後，四家都由電腦出牌。</sub>
 
 - **帳號跟著遊戲**：每款遊戲可以存好幾個帳號，各登入一次就好。程式不碰、也不存你的帳號密碼。
-- **沒錢自動換**：這個帳號沒有進得去的桌，就記下「今天沒錢了」、關掉視窗，換下一個接著打；都沒錢了就回到選單。
+- **沒錢自動換**：這個帳號沒有進得去的桌，就記下「今天沒錢了」、關掉視窗，換下一個接著打；還沒登入的會跳過，沒有帳號可以換就回到選單。
 - **越大越大，或只打最小**：看寄幣挑桌，打完重新挑。
 - **蓋住也能打**：遊戲視窗被別的視窗整個蓋住也照常打，不搶你的滑鼠。
 - **不會幫你花錢**：儲值、買禮包的按鈕一律不按。
@@ -131,6 +131,7 @@ node scripts/live.js --site godcome --stop
 | 打法成績與比較 | [docs/strength.md](docs/strength.md) |
 | 日麻模型版（第三方模型、授權） | [models/mortal-s42](models/mortal-s42/README.md) |
 | 日麻打法排名與數據 | [docs/riichi-ranking.md](docs/riichi-ranking.md) |
+| 日麻規則打法的改進實驗 | [docs/riichi-experiments.md](docs/riichi-experiments.md) |
 | 每一次打法實驗 | [docs/bot-research.md](docs/bot-research.md) |
 | 架構與加新網站 | [docs/refactor.md](docs/refactor.md) |
 | 台灣十六張規則 | [docs/rules.md](docs/rules.md) |
