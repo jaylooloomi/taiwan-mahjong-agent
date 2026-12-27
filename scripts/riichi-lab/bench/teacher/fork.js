@@ -42,7 +42,7 @@ export function reshuffle(hand, rng) {
 const quiet = (req) => ({ ...req, options: req.options.filter((o) => !o.ready) });
 
 /** 從這裡打到這一局結束 @param {(req:any)=>any} [see] 測試座位看得到的選項 */
-function finish(match, bots, seat, see = (r) => r) {
+export function finish(match, bots, seat, see = (r) => r) {
   const { hand } = match;
   while (!hand.result) for (const { seat: s } of hand.pending()) {
     const req = hand.requestFor(s);
