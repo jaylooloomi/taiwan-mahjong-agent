@@ -38,7 +38,7 @@ export const STANDARD = Object.freeze({
   ronRiichi: 0.45, ronSilent: 0.7, ronEdge: 1.5, ponRate: 1.2, chowRate: 0.45, callDeep: 1,
   rival: 0.016, rivalFrom: 3, rivalMax: 0.2, tenpaiEnd: 1500, winExtra: 1500, push: 0.5,
   danger: 0.9,         // 放槍損失的倍率（跟 majiang-ai 對打量到的放槍率約是估計的 0.87 倍）
-  dangerOpen: 1,       // 對有副露、沒立直的人，放槍損失再乘多少
+  dangerOpen: 1,       // 對沒立直的人（有副露或門清都算），放槍損失再乘多少
   silent: 0.15,        // 門清沒立直的人：估計的聽牌率（巡數％）再乘多少；實際聽牌不到 1%
   open: 0.8,           // 有副露的人：聽牌率再乘多少
   callMargin: 1,       // 吃碰後的期望值要是原本的幾倍才吃碰
