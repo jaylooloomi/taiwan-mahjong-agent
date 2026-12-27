@@ -18,7 +18,7 @@ export const externalNames = () => readdirSync(join(BENCH, 'entrants')).filter((
 export function entrant(name) {
   if (name === 'majiang') return { name, kind: 'majiang' };
   if (BOT_KINDS.includes(name)) return { name, kind: 'own' };
-  // standard:keep=true,keepNear=1 = 自己的打法改幾個參數
+  // standard:swap=0,danger=1 = 自己的打法改幾個參數
   const own = /^(\w+):(\w+=.*)$/.exec(name);
   if (own && BOT_KINDS.includes(own[1])) return { name, kind: 'own', bot: own[1], style: Object.fromEntries(own[2].split(',').map((x) => { const [k, v] = x.split('='); return [k, JSON.parse(v)]; })) };
   // mix:near+call = standard 打，這幾類局面換 mortal 決定（見 teacher/mix.js）

@@ -40,7 +40,7 @@ const ALLOWED = {
 const NODE_BUILTINS_ALLOWED = new Set(['cli']);
 
 /** 只有這些畫面模組可以碰 DOM／Canvas；其餘畫面模組（場景、版面、點擊判定、文字畫面）必須是純函式 */
-const DOM_MODULES = new Set(['view/canvas-view.js', 'view/canvas-painter.js', 'view/tile-painter.js', 'view/preview.js', 'browser/main.js', 'browser/video-compare.js', 'view/riichi/painter.js', 'browser/riichi/main.js']);
+const DOM_MODULES = new Set(['view/canvas-view.js', 'view/canvas-painter.js', 'view/tile-painter.js', 'view/preview.js', 'browser/main.js', 'browser/video-compare.js', 'view/riichi/painter.js', 'browser/riichi/main.js', 'browser/riichi/model.js']);
 
 const DOM_GLOBALS = /(?<![\w$.])(document|window|localStorage|sessionStorage|requestAnimationFrame|cancelAnimationFrame|HTMLElement|HTMLCanvasElement|CanvasRenderingContext2D|OffscreenCanvas)\b(?!\s*:)/g;
 

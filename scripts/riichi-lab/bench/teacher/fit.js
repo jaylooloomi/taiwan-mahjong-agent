@@ -7,7 +7,7 @@ import { kindOf } from '../../../../src/core/tiles.js';
 import { isRedFive } from '../../../../src/core/riichi/tiles.js';
 import { ukeire } from '../../../../src/ai/riichi/efficiency.js';
 import { createBot } from '../../../../src/ai/riichi/bots.js';
-import { KEEP_NAMES, keepFeatures } from '../../../../src/ai/riichi/keep.js';
+import { KEEP_NAMES, keepFeatures } from './keep.js';
 import { readTable } from '../../../../src/ai/riichi/table.js';
 import { standard } from '../../../../src/ai/riichi/value.js';
 import { paiOf } from '../mjai.js';

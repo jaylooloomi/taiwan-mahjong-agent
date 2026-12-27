@@ -256,7 +256,6 @@ def frame(i):
     caption(-4,14,'神來也麻將','辨識手牌')
     caption(14,25,'神來也麻將','選定北風')
     caption(25,50,'神來也麻將','自動出牌')
-    caption(50,75,'明星三缺一','規劃中・尚未支援自動打牌')
     caption(75,153,'本機練習沙盒','四家 AI 自動對局')
     caption(165,179,'神來也麻將','辨識手牌')
     title(22,21,'OPEN MAHJONG',16,gold)
@@ -283,10 +282,13 @@ if "preview" in sys.argv:
 if __name__=='__main__':
     outgoing,incoming=render(49),render(75)
     frames=[]
-    for i in range(175):
+    # The wipe between the two demos (50 to 74) plays at triple speed, without a caption.
+    order=[*range(50),*range(50,75,3),*range(75,175)]
+    at=order.index
+    for i in order:
         frames.append(frames[-1] if 40<=i<47 else frame(i))
     sample=Image.new('RGB',(W*3,H*3))
-    for j,n in enumerate([0,12,18,22,27,34,65,84,115]):
+    for j,n in enumerate(map(at,[0,12,18,22,27,34,65,84,115])):
         sample.paste(frames[n],(j%3*W,j//3*H))
     palette=sample.quantize(208)
     images=[f.quantize(palette=palette,dither=Image.Dither.NONE) for f in frames]
@@ -300,7 +302,7 @@ if __name__=='__main__':
         seq.extend([gif.convert('RGB')]*(gif.info['duration']//60))
     print(target.stat().st_size,gif.n_frames,ms,gif.info['loop'])
     for n in [0,21,28,36,62,104,135]:
-        seq[n].save(out/f'hero{n}.png')
+        seq[at(n)].save(out/f'hero{n}.png')
     def sheet(name,indices,cols,w):
         h=round(w*H/W)
         page=Image.new('RGB',(cols*w,((len(indices)+cols-1)//cols)*(h+20)),'#091319')
@@ -313,9 +315,9 @@ if __name__=='__main__':
         crops=[f.crop((left,456,right,507)).tobytes() for f in seq[-6:]+seq[:6]]
         print('Subtitle variants across seam:',len(set(crops)))
         assert len(set(crops))==1
-    sheet('transition',range(48,78,2),3,360)
-    sheet('cuts',[*range(47,53),*range(72,78),*range(150,156),*range(162,168)],3,330)
-    sheet('timeline',range(0,175,6),4,320)
+    sheet('transition',range(at(48),at(78)),3,360)
+    sheet('cuts',[*range(at(47),at(78)),*range(at(150),at(156)),*range(at(162),at(168))],3,330)
+    sheet('timeline',range(0,len(order),6),4,320)
     sheet('landing',range(29,41),3,380)
-    sheet('loop',list(range(169,175))+list(range(6)),3,350)
-    sheet('mobile',[0,22,38,62,104,135],2,360)
+    sheet('loop',list(range(at(169),len(order)))+list(range(6)),3,350)
+    sheet('mobile',[*map(at,[0,22,38,62,104,135])],2,360)
