@@ -1,4 +1,5 @@
 // @ts-check
+import { isRedPai, kindOfPai } from '../../core/riichi/mjai.js';
 /** 打牌建議要顯示的文字：純計算，不碰網頁。 */
 import { isRedFive } from '../../core/riichi/tiles.js';
 import { kindOf } from '../../core/tiles.js';
@@ -21,12 +22,30 @@ function actionText(a) {
   return NAMES[a.type] + (a.kind === undefined ? '' : ` ${nameOfKind(a.kind)}`);
 }
 
+/** mjai 牌名 → 顯示的牌名、花色 @param {string} pai */
+const tileOfPai = (pai) => ({ name: (isRedPai(pai) ? '赤' : '') + nameOfKind(kindOfPai(pai)), suit: kindOfPai(pai) < 27 ? pai[1] : 'z' });
+const MODEL_NAMES = /** @type {Record<string, string>} */ ({ hora: '和', ryukyoku: '流局（九種九牌）', none: '跳過', pon: '碰', daiminkan: '槓', reach: '立直' });
+/** @param {any} a @returns {{name:string, suit:string}} */
+function modelAction(a) {
+  if (a.type === 'dahai') return tileOfPai(a.pai);
+  if (a.type === 'chi') return { name: `吃（用 ${a.consumed.map((/** @type {string} */ p) => tileOfPai(p).name).join('、')}）`, suit: '' };
+  if (a.type === 'ankan' || a.type === 'kakan') return { name: `${a.type === 'ankan' ? '暗槓' : '加槓'} ${tileOfPai(a.pai ?? a.consumed[0]).name.replace('赤', '')}`, suit: '' };
+  return { name: MODEL_NAMES[a.type], suit: '' };
+}
+
+/** 模型版：只有每個選擇的分數，說不出理由 @param {{action:any, choices:{action:any, score:number}[]}} a */
+const modelView = (a) => ({
+  title: actionText(a.action), note: '模型版只有分數，沒有理由', head: ['選擇', '分數', '', ''],
+  rows: a.choices.map((c, i) => ({ ...modelAction(c.action), score: c.score.toFixed(2), rate: '', risky: false, shape: '', detail: '', best: i === 0 })),
+});
+
 /**
  * @typedef {{name:string, suit:string, score:string, rate:string, risky:boolean, shape:string, detail:string, best:boolean}} Row
- * @param {import('../../ai/riichi/bots.js').Advice} a
+ * @param {any} a  規則打法的 Advice，或模型版的 { model: true, action, choices }
  * @returns {{title:string, note:string, head:string[], rows:Row[]}}
  */
 export function adviceView(a) {
+  if (a.model) return modelView(a);
   const score = (/** @type {number} */ v) => String(Math.round(v) + 0), call = a.action.type === 'pass' ? null : a.calls.find((c) => c.action === a.action);
   if (a.calls.length) {
     const rows = a.calls.map((c) => ({ name: actionText(c.action), suit: '', score: score(c.score), rate: '', risky: false, shape: stepsText(c.shanten), detail: `之後打 ${nameOfTile(c.discard)}`, best: c === call, sort: c.score }));

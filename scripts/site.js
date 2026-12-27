@@ -15,4 +15,5 @@ for (const page of ['index.html', 'en/index.html']) {
 }
 mkdirSync(`${OUT}/play`);
 for (const f of ['index.html', 'riichi.html']) cpSync(at(f), `${OUT}/play/${f}`);
+for (const f of ['models', 'vendor']) cpSync(at(f), `${OUT}/play/${f}`, { recursive: true }); // 日麻沙盒的模型版要用
 console.log(OUT);

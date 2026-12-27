@@ -1,20 +1,25 @@
 // @ts-check
 /** 日麻沙盒的瀏覽器入口：接上牌局流程、畫布、滑鼠、聲音和設定。主控台可以用 window.riichi */
 import { BOT_STYLE_NAMES, createBot } from '../../ai/riichi/bots.js';
+import { ModelBot, oneAtATime } from '../../ai/riichi/model/bot.js';
 import { AudioEngine } from '../../audio/engine.js';
 import { kindOf } from '../../core/tiles.js';
 import { DEFAULT_OPTIONS, RiichiTable } from '../../runtime/riichi/table.js';
 import { adviceView } from '../../view/riichi/advice.js';
 import { HEIGHT, WIDTH, buildScene, hitAt } from '../../view/riichi/scene.js';
 import { RiichiPainter } from '../../view/riichi/painter.js';
+import { loadModel } from './model.js';
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const STORE = 'riichi-sandbox';
 /** 記得上次的設定；讀不到（無痕、file://）就用預設 */
 function load() { try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') ?? {}; } catch { return {}; } }
 const saved = load(), params = new URLSearchParams(location.search);
-const settings = { speed: 1, timer: true, rounds: 2, sound: true, opponent: 'standard', advice: false, ...saved };
-if (!(settings.opponent in BOT_STYLE_NAMES)) settings.opponent = 'standard';
+const settings = { speed: 1, timer: true, rounds: 2, sound: true, opponent: 'standard', helper: 'standard', advice: false, ...saved };
+/** 選單：規則型的幾種，和模型版 */
+const MODEL = 'model', KINDS = /** @type {Record<string, string>} */ ({ ...BOT_STYLE_NAMES, [MODEL]: '模型版（Mortal-S42）' });
+if (!Object.hasOwn(KINDS, settings.opponent)) settings.opponent = 'standard';
+if (!Object.hasOwn(KINDS, settings.helper)) settings.helper = 'standard';
 function save() { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* 存不了就算了 */ } }
 
 const audio = new AudioEngine({ settings: { music: false, sfx: settings.sound, voice: settings.sound } });
@@ -36,8 +41,28 @@ function sounds(events) {
   }
 }
 
-/** 第 0 個替你打、給你建議，一律用標準；另外三家照選的打法 */
-function lineup() { return ['standard', settings.opponent, settings.opponent, settings.opponent].map((kind) => createBot(kind)); }
+/** 模型載入好了才有 @type {import('../../ai/riichi/model/bot.js').Engine|null} */
+let engine = null;
+/** 第 0 個替你打、給你建議；另外三家是對手。模型還沒載入好的先用標準 */
+function lineup() { return [settings.helper, settings.opponent, settings.opponent, settings.opponent].map((kind) => (kind !== MODEL ? createBot(kind) : engine ? new ModelBot(engine) : createBot('standard'))); }
+
+/** @param {string} text */
+function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
+
+/** 照設定換人；要用模型就先載入，載入不了就說清楚並改回標準 */
+async function seat() {
+  if (!engine && [settings.helper, settings.opponent].includes(MODEL)) {
+    notice('模型載入中（約 60 MB）……');
+    try { engine = oneAtATime(await loadModel()); notice(''); } catch (e) {
+      console.error(e);
+      if (settings.helper === MODEL) settings.helper = 'standard';
+      if (settings.opponent === MODEL) settings.opponent = 'standard';
+      notice(`模型版載入失敗，已改用規則型「標準」。原因：${/** @type {any} */ (e)?.message ?? e}`);
+      sync();
+    }
+  }
+  table.bots = lineup();
+}
 
 const table = new RiichiTable({
   bots: lineup(), options: { ...DEFAULT_OPTIONS, speed: settings.speed, timer: settings.timer, advice: settings.advice },
@@ -64,6 +89,8 @@ function pointed(f) {
   return { hover: tile, hoverKind: tile === null ? null : kindOf(tile), waits, act };
 }
 
+/** 建議欄下面的說明 */
+const HELP = { rule: $('advice-help').textContent, model: '分數是模型對每個選擇的評價，越高越好，只能跟同一次的其他選擇比。模型不會說理由，也沒有放槍率。只用你看得到的牌。' };
 /** 正在顯示的建議 @type {any} */
 let shown = null;
 /** 右邊那一欄：輪到你時更新；打完之後留著變暗，方便回頭看 @param {any} a */
@@ -74,6 +101,7 @@ function showAdvice(a) {
   shown = a;
   const v = adviceView(a), cell = (/** @type {string} */ tag, /** @type {string} */ text, name = '') => { const e = document.createElement(tag); e.textContent = text; e.className = name; return e; };
   $('advice-title').textContent = v.title;
+  $('advice-help').textContent = a.model ? HELP.model : HELP.rule;
   $('advice-note').textContent = v.note;
   $('advice-cols').replaceChildren(...(v.rows.length ? v.head : []).map((t) => cell('th', t)));
   $('advice-rows').replaceChildren(...v.rows.map((r) => {
@@ -141,15 +169,18 @@ addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') &&
 // ---------------------------------------------------------------- 設定
 function sync() {
   $('speed').value = String(settings.speed); $('timer').checked = settings.timer; $('sound').checked = settings.sound; $('rounds').value = String(settings.rounds);
-  $('opponent').value = settings.opponent; $('advise').checked = settings.advice;
+  $('opponent').value = settings.opponent; $('helper').value = settings.helper; $('advise').checked = settings.advice;
   $('peek').checked = table.options.peek; $('auto').checked = table.options.autoPlay;
 }
 $('gear').addEventListener('click', () => { audio.unlock(); $('panel').hidden = !$('panel').hidden; sync(); });
 $('speed').addEventListener('change', () => { settings.speed = Number($('speed').value); table.set({ speed: settings.speed }); save(); });
 $('timer').addEventListener('change', () => { settings.timer = $('timer').checked; table.set({ timer: settings.timer }); save(); });
 $('sound').addEventListener('change', () => { settings.sound = $('sound').checked; audio.setSettings({ sfx: settings.sound, voice: settings.sound }); save(); });
-for (const [value, label] of Object.entries(BOT_STYLE_NAMES)) $('opponent').add(new Option(label, value));
-$('opponent').addEventListener('change', () => { settings.opponent = $('opponent').value; table.bots = lineup(); save(); });
+for (const id of ['opponent', 'helper']) {
+  for (const [value, label] of Object.entries(KINDS)) $(id).add(new Option(label, value));
+  $(id).addEventListener('change', () => { settings[/** @type {'opponent'|'helper'} */ (id)] = $(id).value; save(); void seat(); });
+}
+$('notice').addEventListener('click', () => notice(''));
 $('advise').addEventListener('change', () => { settings.advice = $('advise').checked; table.set({ advice: settings.advice }); layoutAdvice(); save(); });
 $('peek').addEventListener('change', () => table.set({ peek: $('peek').checked }));
 $('auto').addEventListener('change', () => table.set({ autoPlay: $('auto').checked }));
@@ -160,6 +191,7 @@ $('restart').addEventListener('click', () => { start({ seed: $('seed').value.tri
 function start({ seed = `${Date.now().toString(36)}`, rounds = settings.rounds, ...rest } = {}) {
   $('error').hidden = true;
   $('seed').placeholder = `這一場：${seed}`;
+  table.bots = lineup(); // 模型版記得這一場發生過的事，新的一場就換新的
   void table.play({ seed, rules: { rounds }, ...rest });
 }
 
@@ -168,5 +200,5 @@ function start({ seed = `${Date.now().toString(36)}`, rounds = settings.rounds, 
 layoutAdvice();
 sync();
 if (params.has('auto')) table.set({ autoPlay: true });
-start({ seed: params.get('seed') ?? undefined, ...(params.has('rounds') ? { rounds: Number(params.get('rounds')) } : {}) });
+void seat().then(() => start({ seed: params.get('seed') ?? undefined, ...(params.has('rounds') ? { rounds: Number(params.get('rounds')) } : {}) }));
 requestAnimationFrame(paint);

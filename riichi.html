@@ -46,7 +46,7 @@
       position: fixed; top: 64px; right: 12px; width: 280px; padding: 16px; border-radius: 12px; background: rgba(16, 27, 41, 0.97);
       border: 1px solid #c9a45a; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); font-size: 15px;
     }
-    #panel[hidden], #error[hidden] { display: none; }
+    #panel[hidden], #error[hidden], #notice[hidden] { display: none; }
     #panel label { display: flex; align-items: center; justify-content: space-between; min-height: 36px; gap: 12px; cursor: pointer; }
     #panel input[type="checkbox"] { width: 20px; height: 20px; accent-color: #c98a2b; }
     #panel select, #panel input[type="text"] { font: inherit; color: #f3ead2; background: #1f3044; border: 1px solid #3d536b; border-radius: 6px; padding: 5px 8px; width: 150px; }
@@ -54,6 +54,7 @@
     #restart { width: 100%; height: 42px; margin-top: 10px; border: 0; border-radius: 8px; background: #c98a2b; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
     #restart:hover { background: #dd9d3c; }
     #panel p { margin: 10px 0 0; font-size: 12px; color: #9fb0c0; line-height: 1.6; }
+    #notice { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 90vw; padding: 10px 18px; border-radius: 8px; background: #7a4b12; color: #fff; cursor: pointer; z-index: 3; }
     #error { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); padding: 10px 18px; border-radius: 8px; background: #8f2a2a; color: #fff; }
   </style>
 </head>
@@ -64,7 +65,7 @@
     <div id="advice-title"></div>
     <div id="advice-note"></div>
     <table><thead><tr id="advice-cols"></tr></thead><tbody id="advice-rows"></tbody></table>
-    <p class="help">評分是拿來比較的點數，越高越好，不是預測會贏多少。放槍是打出去被胡的機率。滑鼠停在一列上，會列出有用的牌。只用你看得到的牌來算。</p>
+    <p class="help" id="advice-help">評分是拿來比較的點數，越高越好，不是預測會贏多少。放槍是打出去被胡的機率。滑鼠停在一列上，會列出有用的牌。只用你看得到的牌來算。</p>
   </aside>
   <button id="gear" type="button" title="設定" aria-label="設定">⚙</button>
   <section id="panel" aria-label="設定" hidden>
@@ -75,6 +76,9 @@
     <label>聲音<input id="sound" type="checkbox"></label>
     <label>對手
       <select id="opponent"></select>
+    </label>
+    <label>替我打／給建議
+      <select id="helper"></select>
     </label>
     <label>打牌建議<input id="advise" type="checkbox"></label>
     <label>看四家手牌<input id="peek" type="checkbox"></label>
@@ -88,6 +92,7 @@
     <p>同一個種子永遠是同一副牌山。純學術研究與練習用，切勿用於真實賭博。</p>
   </section>
   <div id="error" role="alert" hidden></div>
+  <div id="notice" role="status" title="點一下關閉" hidden></div>
   <script>
 (function () {
   'use strict';
@@ -128,6 +133,7 @@ const { createRules } = __require("src/core/riichi/rules.js");
 const { shanten } = __require("src/core/riichi/shape.js");
 const { isRedFive, isYaochu } = __require("src/core/riichi/tiles.js");
 const { ukeire } = __require("src/ai/riichi/efficiency.js");
+const { keepWorth } = __require("src/ai/riichi/keep.js");
 const { placementWorth, winWorth } = __require("src/ai/riichi/placement.js");
 const { SimpleBot } = __require("src/ai/riichi/simple.js");
 const { readTable } = __require("src/ai/riichi/table.js");
@@ -154,6 +160,7 @@ const STANDARD = Object.freeze({
   ronRiichi: 0.45, ronSilent: 0.7, ronEdge: 1.5, ponRate: 1.2, chowRate: 0.45, callDeep: 1,
   rival: 0.016, rivalFrom: 3, rivalMax: 0.2, tenpaiEnd: 1500, winExtra: 1500, push: 0.5,
   danger: 0.9,         // 放槍損失的倍率（跟 majiang-ai 對打量到的放槍率約是估計的 0.87 倍）
+  dangerOpen: 1,       // 對沒立直的人（有副露或門清都算），放槍損失再乘多少
   silent: 0.15,        // 門清沒立直的人：估計的聽牌率（巡數％）再乘多少；實際聽牌不到 1%
   open: 0.8,           // 有副露的人：聽牌率再乘多少
   callMargin: 1,       // 吃碰後的期望值要是原本的幾倍才吃碰
@@ -161,6 +168,8 @@ const STANDARD = Object.freeze({
   deep: 2,             // 向聽數在這以內才算完整的期望值
   swap: 0,             // 向聽不變但牌型變好的牌：好處乘幾倍（大約等於還會摸到幾次）；0 是不算
   swapDeep: 1,         // 幾向聽以內才算
+  keep: false,         // 離聽牌還遠時，用擬合出來的留牌價值選牌（keep.js）
+  keepNear: 0,         // 一、二向聽時也參考留牌價值：乘幾倍；0 是只看期望值
   farStay: 1,          // 離聽牌還遠時，不鳴牌的價值倍率
   far: Object.freeze([0, 0, 0, 900, 500, 250, 100]), // 離聽牌還遠時，各向聽數大約值幾點
 });
@@ -251,7 +260,7 @@ class RiichiBot {
   risk(t, k) {
     if (!this.style.useDefense) return { loss: 0, rate: 0 };
     let loss = 0, rate = 0;
-    for (const o of t.threats) { const p = o.p * o.risk[k]; rate += p; loss += p * (o.loss + 300 * t.honba); }
+    for (const o of t.threats) { const p = o.p * o.risk[k]; rate += p; loss += p * (o.loss + 300 * t.honba) * (o.riichi ? 1 : this.style.dangerOpen); }
     return { loss: loss * this.style.danger, rate: Math.min(1, rate) };
   }
 
@@ -278,8 +287,8 @@ class RiichiBot {
       const low = Math.min(s, x);
       if (!style.useValue ? low === Math.min(now, nowX) : s === now && s > style.deep) {
         const u = ukeire(c, h.need, t.left, style.useValue ? standard : undefined);
-        order = u.count - keepValue(k, t, isRedFive(tile)) * 0.5;
-        if (!danger) worth = Math.max(worth, this.farWorth(s, T) * (0.6 + Math.max(0, order) / 100));
+        order = u.count - (style.keep ? keepWorth({ ...t, counts: h.counts }, k, isRedFive(tile), 3) : keepValue(k, t, isRedFive(tile)) * 0.5);
+        if (!danger) worth = Math.max(worth, this.farWorth(s, T) * (0.6 + Math.max(style.keep ? -50 : 0, order) / 100));
         if (!style.useValue) { worth = 1e4 + order; riichi = low === 0 && ready.has(k); }
       }
       c[k]++;
@@ -292,7 +301,14 @@ class RiichiBot {
       if (standard(c, h.need) === now) { const more = ways[0].value.swaps(c, now, o.worth) * style.swap; o.worth += more; o.ev += (1 - o.rate) * more; }
       c[o.kind]++;
     }
-    return out.sort((a, b) => b.ev - a.ev || a.shanten - b.shanten || b.order - a.order || keepValue(a.kind, t, isRedFive(a.tile)) - keepValue(b.kind, t, isRedFive(b.tile)) || a.kind - b.kind);
+    // 一、二向聽：期望值差不多時，照留牌價值選。只影響順序，ev 不變（吃碰還是比 ev）
+    const pick = new Map(out.map((o) => [o, o.ev]));
+    if (style.keepNear && style.useValue && !danger && (now === 1 || now === 2)) {
+      const unit = Math.max(300, ...out.map((o) => o.worth)) * style.keepNear / 100, hand = { ...t, counts: h.counts };
+      for (const o of out) pick.set(o, o.ev - unit * keepWorth(hand, o.kind, isRedFive(o.tile), now));
+    }
+    const by = (/** @type {typeof out[0]} */ o) => /** @type {number} */ (pick.get(o));
+    return out.sort((a, b) => by(b) - by(a) || b.ev - a.ev || a.shanten - b.shanten || b.order - a.order || keepValue(a.kind, t, isRedFive(a.tile)) - keepValue(b.kind, t, isRedFive(b.tile)) || a.kind - b.kind);
   }
 
   /** 離聽牌還遠時大約值幾點 @param {number} s 向聽 @param {number} T 還能摸幾次 */
@@ -610,6 +626,1532 @@ function discards(counts, need, left, allowed = Array.from({ length: 34 }, (_, k
     c[k]++;
   }
   return out.sort((a, b) => a.shanten - b.shanten || b.count - a.count || a.discard - b.discard);
+}
+
+});
+// ── src/ai/riichi/keep.js
+define("src/ai/riichi/keep.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "KEEP_NAMES": { enumerable: true, get: () => KEEP_NAMES },
+  "keepFeatures": { enumerable: true, get: () => keepFeatures },
+  "keepWorth": { enumerable: true, get: () => keepWorth },
+});
+// @ts-check
+/**
+ * 離聽牌還遠時，一張牌留著值多少（單位：幾張進張）。
+ * 分數是拿 mortal 在同樣局面的選擇擬合出來的，見 docs/bot-research.md；工具是 scripts/riichi-lab/bench/teacher/。
+ */
+/** @typedef {import('./table.js').Table} Table */
+
+const KEEP_NAMES = Object.freeze(['三元牌', '場風自風', '客風', '字牌剩2', '字牌剩1以下', '役牌對子', '客風對子', '一九', '二八', '三七', '四五六', '數牌對子', '數牌三張', '隔壁1', '隔壁2', '寶牌', '赤牌', '寶牌旁', '同色張數', '三元x巡', '風x巡', '客風x巡', '一九x巡']);
+
+/** 丟掉 k 會失去哪些東西 @param {Pick<Table, 'counts'|'left'|'dora'|'roundWind'|'seatWind'|'turn'>} t @param {number} k @param {boolean} red @returns {Float64Array} */
+function keepFeatures(t, k, red) {
+  const f = new Float64Array(KEEP_NAMES.length), n = t.counts[k], r = k % 9, turn = Math.min(12, t.turn) / 6;
+  if (k >= 27) {
+    const mine = k >= 31 || k === t.roundWind || k === t.seatWind;
+    if (n > 1) f[mine ? 5 : 6] = 1;
+    else {
+      const i = k >= 31 ? 0 : mine ? 1 : 2;
+      f[i] = 1; f[19 + i] = turn;
+      if (t.left[k] === 2) f[3] = 1;
+      if (t.left[k] <= 1) f[4] = 1;
+    }
+  } else {
+    const at = (/** @type {number} */ d) => (r + d >= 0 && r + d < 9 && t.counts[k + d] ? 1 : 0);
+    f[r === 0 || r === 8 ? 7 : r === 1 || r === 7 ? 8 : r === 2 || r === 6 ? 9 : 10] = 1;
+    if (r === 0 || r === 8) f[22] = turn;
+    if (n === 2) f[11] = 1;
+    if (n >= 3) f[12] = 1;
+    f[13] = at(1) + at(-1); f[14] = at(2) + at(-2);
+    if (t.dora.some((d) => d < 27 && d !== k && ((d / 9) | 0) === ((k / 9) | 0) && Math.abs(d - k) <= 2)) f[17] = 1;
+    for (let i = 0; i < 9; i++) f[18] += t.counts[k - r + i] / 5;
+  }
+  f[15] = t.dora.filter((d) => d === k).length;
+  if (red) f[16] = 1;
+  return f;
+}
+
+/** 擬合出來的分數，順序同 KEEP_NAMES。far：三向聽以上，單位是幾張進張；near：[1]、[2] 向聽，單位是這手牌價值的百分之幾 */
+const FAR = Object.freeze([3.1, 1.5, -20.2, -4.6, -12.7, 25.6, 21.8, -16.4, 5.1, 8.5, 8.1, 13.8, 11.7, 10.5, 8.5, 19.9, 11.9, 1.9, 2.1, 8.2, 15.5, 29.4, 16.4]);
+const NEAR = Object.freeze([
+  Object.freeze([-8.2, -3.6, -8.9, 1.6, -0.3, 8, 6.9, -6.5, 2.9, 3.5, 5.7, -3.8, 3.2, 5.4, 3.8, 9, 6.6, 2.6, 0.9, 13, 12.9, 15.1, 9.5]),
+  Object.freeze([-9.1, -6.1, -18.2, -2.5, -3.5, 10.7, 20.1, -13.6, 3.4, 7.8, 10.1, -0.3, 1.2, 5.4, 5.3, 13.2, 18.7, 0.7, 2.2, 18, 18.6, 24.9, 13.4]),
+]);
+
+/** 留著值多少 @param {Pick<Table, 'counts'|'left'|'dora'|'roundWind'|'seatWind'|'turn'>} t @param {number} k @param {boolean} red @param {number} s 打完幾向聽（1 以上） */
+function keepWorth(t, k, red, s) {
+  const f = keepFeatures(t, k, red), w = NEAR[s - 1] ?? FAR;
+  let sum = 0;
+  for (let i = 0; i < f.length; i++) sum += f[i] * w[i];
+  return sum;
+}
+
+});
+// ── src/ai/riichi/model/bot.js
+define("src/ai/riichi/model/bot.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "orderEvents": { enumerable: true, get: () => orderEvents },
+  "slotOf": { enumerable: true, get: () => slotOf },
+  "ModelBot": { enumerable: true, get: () => ModelBot },
+  "oneAtATime": { enumerable: true, get: () => oneAtATime },
+});
+// @ts-check
+/**
+ * 模型打法：公開事件 → 模型輸入 → 每個動作的分數，挑最高的。只吃 Feed 給的公開事件，看不到別家的牌。
+ *
+ * 跟規則打法不同的地方：decide() 是非同步的（要等模型算完），而且要多給它 match。
+ * 模型怎麼跑由外面給（瀏覽器和 Node 不一樣）：engine.run(obs, mask) 回傳 46 個分數。
+ */
+const { Feed, kindOfPai, possibleActions, toAction } = __require("src/core/riichi/mjai.js");
+const { createEncoder } = __require("src/ai/riichi/model/encoder.js");
+
+/** @typedef {{run:(obs:Float32Array, mask:Uint8Array)=>Promise<ArrayLike<number>>}} Engine */
+/** @typedef {{action:any, score:number}} Choice action 是 mjai 動作；立直是 { type:'reach' } */
+
+// 46 格動作：0–33 打（或槓）那種牌、34–36 打赤五，其餘依序是
+const REACH = 37, CHI = 38, PON = 41, KAN = 42, WIN = 43, ABORT = 44, PASS = 45;
+
+/** 裁判是先打牌再翻寶牌，模型要的是先翻再打 @param {any[]} events */
+function orderEvents(events) {
+  const out = [];
+  for (const e of events) if (e.type === 'dora' && out.at(-1)?.type === 'dahai') out.splice(-1, 0, e); else out.push(e);
+  return out;
+}
+
+/** 牌在 46 格裡的位置；三元牌的順序跟我們的引擎相反（模型是白發中） @param {string} pai */
+const tileSlot = (pai) => { const k = kindOfPai(pai); return k > 30 ? 64 - k : k; };
+
+/** 一個 mjai 動作在 46 格裡的位置 @param {any} a */
+function slotOf(a) {
+  switch (a.type) {
+    case 'dahai': return a.pai.endsWith('r') ? 34 + 'mps'.indexOf(a.pai[1]) : tileSlot(a.pai);
+    case 'reach': return REACH;
+    case 'chi': return CHI + a.consumed.filter((/** @type {string} */ x) => kindOfPai(x) < kindOfPai(a.pai)).length;
+    case 'pon': return PON;
+    case 'daiminkan': case 'ankan': case 'kakan': return KAN;
+    case 'hora': return WIN;
+    case 'ryukyoku': return ABORT;
+    case 'none': return PASS;
+    default: throw new RangeError(`不認得的動作：${a.type}`);
+  }
+}
+const isKong = (/** @type {any} */ a) => /kan$/.test(a.type);
+const kongSlot = (/** @type {any} */ a) => tileSlot(a.pai ?? a.consumed[0]);
+const first = (/** @type {Choice[]} */ list) => list.reduce((a, b) => (b.score > a.score ? b : a));
+
+class ModelBot {
+  /** @param {Engine} engine */
+  constructor(engine) { this.engine = engine; this.reset(); /** @type {Choice[]} 上一次決定時，每個動作的分數 */ this.last = []; }
+
+  /** 新的一場；換了場次自己也會發現 */
+  reset() { /** @type {Feed|null} */ this.feed = null; this.encoder = createEncoder(); }
+
+  /** @private @param {any[]} events */
+  tell(events) { for (const e of orderEvents(events)) this.encoder.feed(e); }
+
+  /** @private @param {any} req @param {any} match */
+  catchUp(req, match) {
+    if (this.feed?.seat !== req.seat) this.reset();
+    this.feed ??= new Feed(req.seat);
+    this.tell(this.feed.take(match));
+  }
+
+  /**
+   * 每個動作各幾分。同一格有好幾種做法時（赤五要不要拿去吃、摸切還是手切），留 mjai 清單裡的第一種；打牌優先摸切。
+   * @private @param {any[]} actions @param {{riichiCut?:boolean, pickKong?:boolean}} [o] @returns {Promise<Choice[]>}
+   */
+  async rate(actions, o = {}) {
+    const { obs, mask } = this.encoder.encode({ actions, riichiCut: !!o.riichiCut, pickKong: !!o.pickKong }), q = await this.engine.run(obs, mask);
+    /** @type {Map<number, any>} */
+    const slots = new Map();
+    for (const a of actions) {
+      if (o.pickKong && !isKong(a)) continue;
+      const at = o.pickKong ? kongSlot(a) : slotOf(a);
+      if (!slots.has(at) || (a.type === 'dahai' && a.tsumogiri)) slots.set(at, a);
+    }
+    return [...slots].map(([at, action]) => ({ action, score: q[at] }));
+  }
+
+  /** 選了槓、又不只一種可以槓時，再問一次要槓哪一種 @private @param {any[]} actions @param {any} chosen */
+  async whichKong(actions, chosen) {
+    const kongs = actions.filter(isKong);
+    return kongs.length > 1 ? first(await this.rate(actions, { pickKong: true })).action : chosen;
+  }
+
+  /** @param {any} obs 用不到，只是跟其他打法同一個用法 @param {any} req @param {any} match @returns {Promise<any>} */
+  async decide(obs, req, match) {
+    void obs;
+    const { hand } = match;
+    this.catchUp(req, match);
+    const actions = possibleActions(hand, req);
+    this.last = await this.rate(actions);
+    let { action } = first(this.last);
+    if (isKong(action)) action = await this.whichKong(actions, action);
+    const riichi = action.type === 'reach';
+    if (riichi) {
+      this.tell([{ type: 'reach', actor: req.seat }]);
+      /** @type {Feed} */ (this.feed).markReach();
+      const cuts = action.candidates.map((/** @type {any} */ c) => ({ type: 'dahai', actor: req.seat, ...c }));
+      action = first(await this.rate(cuts, { riichiCut: true })).action;
+    }
+    const mine = toAction(hand, req, action, riichi);
+    if (!mine) throw new Error(`模型的動作對不到合法動作：${JSON.stringify(action)}`);
+    return mine;
+  }
+
+  /**
+   * 給人看的建議：會怎麼做、每個選擇幾分（高的在前）。另外開一份來算，不影響自己正在打的這一場。
+   * @param {any} req @param {any} match @returns {Promise<{model:true, action:any, choices:Choice[]}>}
+   */
+  async suggest(req, match) {
+    const probe = new ModelBot(this.engine), action = await probe.decide(null, req, match);
+    return { model: true, action, choices: probe.last.slice().sort((a, b) => b.score - a.score) };
+  }
+}
+
+/** 執行元件一次只能算一題；好幾家同時要決定時排隊 @param {Engine} engine @returns {Engine} */
+function oneAtATime(engine) {
+  /** @type {Promise<any>} */
+  let tail = Promise.resolve();
+  return { run(obs, mask) { const mine = tail.then(() => engine.run(obs, mask)); tail = mine.catch(() => {}); return mine; } };
+}
+
+});
+// ── src/ai/riichi/model/distance.js
+define("src/ai/riichi/model/distance.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "OFFSET": { enumerable: true, get: () => OFFSET },
+  "SUIT": { enumerable: true, get: () => SUIT },
+  "WEIGHT": { enumerable: true, get: () => WEIGHT },
+  "codeOf": { enumerable: true, get: () => codeOf },
+  "shanten": { enumerable: true, get: () => shanten },
+  "specialShanten": { enumerable: true, get: () => specialShanten },
+  "neighbours": { enumerable: true, get: () => neighbours },
+});
+// @ts-check
+/**
+ * 向聽數。
+ *
+ * 一般型：目標是 need 組面子加一對，還差幾張＝每門各自差的張數相加。所以每門先算好
+ * 「湊 m 組面子、有沒有將」各差幾張（10 個數），整手牌再把四份合起來取最小。
+ * 每門的結果用到才算，之後一直記住。
+ */
+const { isOutside } = __require("src/ai/riichi/model/tiles.js");
+
+/** @typedef {Uint8Array} Counts 34 種牌各幾張 */
+
+/** 每份 10 個數：[有沒有將 × 5 ＋ 幾組面子] */
+const WIDTH = 10, FAR = 40;
+const POW5 = Uint32Array.from({ length: 10 }, (_, i) => 5 ** i);
+const OFFSET = [0, 9, 18, 27, 34];
+/** 每種牌在第幾門、那一位的權重 */
+const SUIT = Uint8Array.from({ length: 34 }, (_, k) => (k < 27 ? (k / 9) | 0 : 3));
+const WEIGHT = Uint32Array.from({ length: 34 }, (_, k) => POW5[k - OFFSET[SUIT[k]]]);
+
+let pool = new Uint8Array(WIDTH * 4096), used = 0;
+/** 編碼 → 在 pool 的第幾份 ＋ 1 */
+const suitIndex = new Int32Array(5 ** 9), honorIndex = new Int32Array(5 ** 7);
+
+/** 一門的編碼（五進位） @param {Counts} c @param {number} suit */
+function codeOf(c, suit) {
+  let code = 0;
+  for (let k = OFFSET[suit]; k < OFFSET[suit + 1]; k++) code += c[k] * WEIGHT[k];
+  return code;
+}
+
+/** 每格的用法：[順子起點數, 刻子, 將] 對應的張數 */
+const STATES = 3 * 3 * WIDTH;
+
+/** @param {number} code @param {boolean} honor @returns {Uint8Array} */
+function solve(code, honor) {
+  const size = honor ? 7 : 9;
+  let now = new Uint8Array(STATES).fill(FAR), next = new Uint8Array(STATES);
+  now[0] = 0;
+  for (let i = 0; i < size; i++) {
+    const have = code % 5, runs = !honor && i < 7 ? 2 : 0;
+    code = (code - have) / 5;
+    next.fill(FAR);
+    for (let s = 0; s < STATES; s++) {
+      const cost = now[s];
+      if (cost >= FAR) continue;
+      const v = s % WIDTH, m = v % 5, pair = v >= 5 ? 1 : 0, older = (s / (3 * WIDTH)) | 0, newer = ((s / WIDTH) | 0) % 3;
+      for (let r = 0; r <= runs; r++) for (let t = 0; t < 2; t++) {
+        if (m + r + t > 4) break;
+        for (let p = 0; p + pair < 2; p++) {
+          const tiles = older + newer + r + 3 * t + 2 * p;
+          if (tiles > 4) break;
+          const to = (newer * 3 + r) * WIDTH + (pair + p) * 5 + m + r + t, sum = cost + Math.max(0, tiles - have);
+          if (sum < next[to]) next[to] = sum;
+        }
+      }
+    }
+    [now, next] = [next, now];
+  }
+  return now.subarray(0, WIDTH); // 沒有還沒用完的順子
+}
+
+/** 這一門的 10 個數在 pool 的位置 @param {number} suit @param {number} code */
+function locate(suit, code) {
+  const index = suit === 3 ? honorIndex : suitIndex, had = index[code];
+  if (had) return (had - 1) * WIDTH;
+  if ((used + 1) * WIDTH > pool.length) { const bigger = new Uint8Array(pool.length * 2); bigger.set(pool); pool = bigger; }
+  pool.set(solve(code, suit === 3), used * WIDTH);
+  index[code] = ++used;
+  return (used - 1) * WIDTH;
+}
+
+/** out ＝ a（從 at 起）和 b 合併 @param {Uint8Array} a @param {number} at @param {Uint8Array} b @param {number} bt @param {Uint8Array} out @param {number} need */
+function merge(a, at, b, bt, out, need) {
+  for (let m = 0; m <= need; m++) {
+    let plain = FAR, pair = FAR;
+    for (let x = 0; x <= m; x++) {
+      const y = m - x, a0 = a[at + x], b0 = b[bt + y];
+      if (a0 + b0 < plain) plain = a0 + b0;
+      if (a0 + b[bt + y + 5] < pair) pair = a0 + b[bt + y + 5];
+      if (a[at + x + 5] + b0 < pair) pair = a[at + x + 5] + b0;
+    }
+    out[m] = plain; out[m + 5] = pair;
+  }
+}
+
+const codes = new Uint32Array(4), first = new Uint8Array(WIDTH), second = new Uint8Array(WIDTH);
+
+/** 向聽數，−1 是胡牌型 @param {Counts} c @param {number} need 還要幾組面子 */
+function shanten(c, need) {
+  for (let s = 0; s < 4; s++) codes[s] = codeOf(c, s);
+  const p0 = locate(0, codes[0]), p1 = locate(1, codes[1]), p2 = locate(2, codes[2]), p3 = locate(3, codes[3]);
+  merge(pool, p0, pool, p1, first, need);
+  merge(pool, p2, pool, p3, second, need);
+  const best = closing(second, 0, first, need) - 1;
+  return need === 4 ? Math.min(best, specialShanten(c)) : best;
+}
+
+/** 湊滿 need 組加一對的最少張數 @param {Uint8Array} a @param {number} at @param {Uint8Array} b @param {number} need */
+function closing(a, at, b, need) {
+  let best = FAR;
+  for (let m = 0; m <= need; m++) {
+    const x = a[at + m] + b[need - m + 5], y = a[at + m + 5] + b[need - m];
+    if (x < best) best = x;
+    if (y < best) best = y;
+  }
+  return best;
+}
+
+/** 七對子和國士比較小的向聽 @param {Counts} c */
+function specialShanten(c) {
+  let kinds = 0, pairs = 0, edge = 0, edgePair = 0;
+  for (let k = 0; k < 34; k++) {
+    if (!c[k]) continue;
+    kinds++;
+    if (c[k] > 1) pairs++;
+    if (isOutside(k)) { edge++; if (c[k] > 1) edgePair = 1; }
+  }
+  return Math.min(6 - pairs + Math.max(0, 7 - kinds), 13 - edge - edgePair);
+}
+
+const rest = [0, 1, 2, 3].map(() => new Uint8Array(WIDTH)), left = new Uint8Array(WIDTH), right = new Uint8Array(WIDTH);
+
+/**
+ * 每種牌加一張或減一張之後的向聽（一次算完，比逐張重算快很多）。
+ * @param {Counts} c @param {number} need @param {1|-1} step 加還是減
+ * @param {Int8Array} out 34 格；不能加（已有四張）或不能減（沒有）的是 99
+ */
+function neighbours(c, need, step, out) {
+  const c0 = codeOf(c, 0), c1 = codeOf(c, 1), c2 = codeOf(c, 2), c3 = codeOf(c, 3);
+  codes[0] = c0; codes[1] = c1; codes[2] = c2; codes[3] = c3;
+  const p0 = locate(0, c0), p1 = locate(1, c1), p2 = locate(2, c2), p3 = locate(3, c3);
+  merge(pool, p0, pool, p1, left, need);
+  merge(pool, p2, pool, p3, right, need);
+  merge(pool, p1, right, 0, rest[0], need);
+  merge(pool, p0, right, 0, rest[1], need);
+  merge(pool, p3, left, 0, rest[2], need);
+  merge(pool, p2, left, 0, rest[3], need);
+  let kinds = 0, pairs = 0, edge = 0, edgePairs = 0;
+  if (need === 4) for (let k = 0; k < 34; k++) {
+    if (!c[k]) continue;
+    kinds++;
+    if (c[k] > 1) pairs++;
+    if (isOutside(k)) { edge++; if (c[k] > 1) edgePairs++; }
+  }
+  for (let k = 0; k < 34; k++) {
+    const n = c[k];
+    if (step > 0 ? n >= 4 : n === 0) { out[k] = 99; continue; }
+    const s = SUIT[k], at = locate(s, codes[s] + step * WEIGHT[k]);
+    let best = closing(pool, at, rest[s], need) - 1;
+    if (need === 4) {
+      // 只有「有沒有」和「有沒有兩張」會變
+      const dk = n === (step > 0 ? 0 : 1) ? step : 0, dp = n === (step > 0 ? 1 : 2) ? step : 0;
+      const seven = 6 - pairs - dp + Math.max(0, 7 - kinds - dk);
+      if (seven < best) best = seven;
+      const out9 = isOutside(k), orphans = 13 - edge - (out9 ? dk : 0) - (edgePairs + (out9 ? dp : 0) > 0 ? 1 : 0);
+      if (orphans < best) best = orphans;
+    }
+    out[k] = best;
+  }
+}
+
+});
+// ── src/ai/riichi/model/encoder.js
+define("src/ai/riichi/model/encoder.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "ROWS": { enumerable: true, get: () => ROWS },
+  "createEncoder": { enumerable: true, get: () => createEncoder },
+});
+// @ts-check
+/** 公開事件 → 模型輸入。用法：feed() 依序吃事件，要決定時 encode()。 */
+const { fiveSuit, parseTile } = __require("src/ai/riichi/model/tiles.js");
+const { neighbours, shanten } = __require("src/ai/riichi/model/distance.js");
+const { evaluateWin, tsumoIncome } = __require("src/ai/riichi/model/winning.js");
+const { HandState, bits } = __require("src/ai/riichi/model/hand-state.js");
+const { richerThan, soloOptions, widerThan } = __require("src/ai/riichi/model/solo.js");
+
+const ROWS = 1012, COLUMNS = 34, ACTIONS = 46;
+const POINTS = 17;
+
+/** @typedef {import('./tiles.js').Tile} Tile */
+/** @typedef {import('./hand-state.js').Discard} Discard */
+/** @typedef {{actions:readonly any[], riichiCut?:boolean, pickKong?:boolean}} Question 合法動作（mjai）、是不是立直後選宣言牌、是不是選槓輸入 */
+
+/** 依列號填數字的畫布 */
+class Grid {
+  constructor() { this.data = new Float32Array(ROWS * COLUMNS); }
+  /** @param {number} row @param {number} kind @param {number} [x] */
+  mark(row, kind, x = 1) { this.data[row * COLUMNS + kind] = x; }
+  /** @param {number} row @param {number|boolean} x */
+  fill(row, x) { if (x) this.data.fill(Number(x), row * COLUMNS, (row + 1) * COLUMNS); }
+  /** 同種牌疊起來 @param {number} row @param {ArrayLike<number>} counts */
+  stack(row, counts) { for (let k = 0; k < COLUMNS; k++) for (let i = 0; i < Math.min(4, counts[k]); i++) this.mark(row + i, k); }
+  /** 牌疊七列 @param {number} row @param {ArrayLike<number>} counts @param {number} reds */
+  pile(row, counts, reds) { this.stack(row, counts); for (let s = 0; s < 3; s++) this.fill(row + 4 + s, (reds >> s) & 1); }
+  /** 標牌、赤、寶牌三列 @param {number} row @param {{kind:number, red:boolean, dora:boolean}|null} t */
+  tile(row, t) { if (t) { this.mark(row, t.kind); this.fill(row + 1, t.red); this.fill(row + 2, t.dora); } }
+}
+
+/** 一堆牌的張數和赤牌 @param {Iterable<Tile>} tiles */
+function tally(tiles) {
+  const counts = new Uint8Array(34);
+  let reds = 0;
+  for (const t of tiles) { counts[t.kind]++; if (t.red) reds |= 1 << fiveSuit(t.kind); }
+  return { counts, reds };
+}
+
+function createEncoder() {
+  let me = 0;
+  /** @type {HandState|null} */
+  let state = null;
+  return {
+    /** @param {any} event mjai 事件 */
+    feed(event) {
+      if (event.type === 'start_game') me = event.id;
+      else if (event.type === 'start_kyoku') state = new HandState(event, me);
+      else if (state) state.feed(event);
+    },
+    /** @param {Question} question @returns {{obs:Float32Array, mask:Uint8Array}} */
+    encode(question) {
+      if (!state) throw new Error('還沒有 start_kyoku');
+      const g = new Grid(), can = readActions(question.actions, state, Boolean(question.riichiCut));
+      drawTable(g, state);
+      drawRivers(g, state);
+      drawScene(g, state, can.win);
+      g.fill(870, Boolean(question.pickKong));
+      drawChoices(g, state, can);
+      drawSolo(g, state, can.win);
+      return { obs: g.data, mask: question.pickKong ? kongMask(can) : maskOf(can, state) };
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof readActions>} Choices */
+
+/** 把合法動作整理成好用的樣子 @param {readonly any[]} actions @param {HandState} s @param {boolean} cut */
+function readActions(actions, s, cut) {
+  const can = { discards: /** @type {Tile[]} */ ([]), riichi: false, chi: [false, false, false], pon: false, openKong: false, closedKongs: /** @type {number[]} */ ([]), addedKongs: /** @type {number[]} */ ([]), win: false, abort: false };
+  for (const a of actions) {
+    if (a.type === 'dahai') can.discards.push(parseTile(a.pai));
+    else if (a.type === 'reach') can.riichi = !cut;
+    else if (a.type === 'chi') { const k = parseTile(a.pai).kind; can.chi[/** @type {string[]} */ (a.consumed).filter((x) => parseTile(x).kind < k).length] = true; }
+    else if (a.type === 'pon') can.pon = true;
+    else if (a.type === 'daiminkan') can.openKong = true;
+    else if (a.type === 'ankan') can.closedKongs.push(parseTile(a.consumed[0]).kind);
+    else if (a.type === 'kakan') can.addedKongs.push(parseTile(a.pai).kind);
+    else if (a.type === 'hora') can.win = true;
+    else if (a.type === 'ryukyoku') can.abort = true;
+  }
+  /** 有別人的牌可以吃、碰、明槓或胡 */
+  const claim = !s.turn && s.offered && (can.chi.includes(true) || can.pon || can.openKong || can.win) ? s.offered.tile : null;
+  return { ...can, claim };
+}
+
+/** @param {Choices} can @param {HandState} s */
+function maskOf(can, s) {
+  const mask = new Uint8Array(ACTIONS);
+  for (const t of can.discards) mask[t.red ? 34 + fiveSuit(t.kind) : t.kind] = 1;
+  const flags = [can.riichi, ...can.chi, can.pon, can.openKong || can.closedKongs.length > 0 || can.addedKongs.length > 0, can.win, can.abort, can.claim !== null];
+  flags.forEach((yes, i) => { if (yes) mask[37 + i] = 1; });
+  return mask;
+}
+
+/** @param {Choices} can */
+function kongMask(can) {
+  const mask = new Uint8Array(ACTIONS);
+  for (const k of [...can.closedKongs, ...can.addedKongs]) mask[k] = 1;
+  if (can.openKong && can.claim) mask[can.claim.kind] = 1;
+  return mask;
+}
+
+/** 0–34：自己與局況 @param {Grid} g @param {HandState} s */
+function drawTable(g, s) {
+  g.pile(0, s.hand, s.handReds);
+  const ratio = (/** @type {number} */ x) => Math.min(1, Math.max(0, x));
+  s.scores.forEach((x, r) => { g.fill(7 + 2 * r, ratio(x / 100000)); g.fill(8 + 2 * r, ratio(x / 30000)); });
+  g.fill(15 + s.rank, 1);
+  g.fill(19 + s.kyoku, 1);
+  g.fill(23, ratio(s.honba / 10));
+  g.fill(24, ratio(s.sticks / 10));
+  g.mark(25, s.round);
+  g.mark(26, s.seat);
+  g.fill(27, ((s.round > 27 ? 4 : 0) + s.kyoku) / 7);
+  const { counts, reds } = tally(s.indicators);
+  g.pile(28, counts, reds);
+}
+
+/** 35–716：四家的牌河 @param {Grid} g @param {HandState} s */
+function drawRivers(g, s) {
+  const longest = Math.max(...s.players.map((p) => p.river.length));
+  s.players.forEach(({ river }, r) => {
+    const start = r ? 132 + (r - 1) * 195 : 35, width = r ? 8 : 4;
+    for (let i = 0; i < 6 && i < river.length; i++) drawDiscard(g, start + i * width, river[i], r > 0);
+    for (let i = 0; i < 18 && i < river.length; i++) drawDiscard(g, start + (6 + i) * width, river[river.length - 1 - i], r > 0);
+    const recent = start + 24 * width;
+    river.forEach((d, i) => {
+      if (!d) return;
+      const x = Math.exp(-0.2 * (longest - 1 - i));
+      g.mark(recent, d.kind, x);
+      if (r && d.fromHand) g.mark(recent + 1, d.kind, x);
+      if (r && d.declares) g.mark(recent + 2, d.kind, x);
+    });
+  });
+}
+
+/** @param {Grid} g @param {number} row @param {Discard|null} d @param {boolean} full 別家的格子比較多列 */
+function drawDiscard(g, row, d, full) {
+  if (!d) return;
+  if (full) { if (d.called) { g.mark(row, d.called[0]); g.mark(row + 1, d.called[1]); } row += 2; }
+  for (const k of d.kongs) g.mark(row, k);
+  g.tile(row + 1, d);
+  if (full) { g.fill(row + 4, d.fromHand); g.fill(row + 5, d.declares); }
+}
+
+/** 717–869：場面 @param {Grid} g @param {HandState} s @param {boolean} canWin */
+function drawScene(g, s, canWin) {
+  g.fill(717, s.live / 69);
+  s.players.forEach((p, r) => {
+    g.fill(718 + r, Math.min(1, (s.meldDora(r) + (r ? 0 : s.handDora())) / 12));
+    const river = tally(/** @type {Discard[]} */ (p.river.filter(Boolean)));
+    g.pile(723 + 7 * r, river.counts, river.reds);
+    p.open.forEach((x, i) => { const m = tally(x.tiles), at = 751 + 20 * r + 5 * i; g.stack(at, m.counts); g.fill(at + 4, m.reds > 0); });
+    for (const k of p.closedKongs) g.mark(831 + r, k);
+    if (!r) return;
+    g.tile(836 + 3 * (r - 1), p.lastFromHand);
+    g.tile(845 + 3 * (r - 1), p.declared);
+    g.fill(853 + r, p.reached);
+    g.fill(856 + r, p.accepted);
+  });
+  let hidden = s.indicators.length * 4 + 3 - bits(s.seenReds);
+  for (let k = 0; k < 34; k++) {
+    hidden -= s.seen[k] * s.dora[k];
+    g.mark(835, k, s.seen[k] / 4);
+    g.mark(860, k, s.waits[k]);
+  }
+  g.fill(722, Math.min(23, hidden) / 23);
+  g.fill(861, s.furiten || (s.passing && !canWin));
+  g.fill(862 + Math.min(6, s.base), 1);
+  g.fill(869, s.players[0].accepted);
+}
+
+/** 871–888：可以做的事 @param {Grid} g @param {HandState} s @param {Choices} can */
+function drawChoices(g, s, can) {
+  if (can.claim) g.tile(871, { ...can.claim, dora: s.dora[can.claim.kind] > 0 });
+  if (s.turn) {
+    for (const t of can.discards) g.mark(874, t.kind);
+    for (let k = 0; k < 34; k++) { g.mark(875, k, s.keeps[k]); g.mark(876, k, s.advances[k]); }
+    for (const k of sureTenpai(s, can)) g.mark(877, k);
+    g.fill(878, s.players[0].reached);
+  }
+  g.fill(879, can.riichi);
+  can.chi.forEach((yes, i) => g.fill(880 + i, yes));
+  g.fill(883, can.pon);
+  g.fill(884, can.openKong);
+  for (const k of can.closedKongs) g.mark(885, k);
+  for (const k of can.addedKongs) g.mark(886, k);
+  g.fill(887, can.win);
+  g.fill(888, can.abort);
+}
+
+/** 打掉後聽牌、沒有振聽，而且不靠情況役也能榮和的牌種 @param {HandState} s @param {Choices} can @returns {number[]} */
+function sureTenpai(s, can) {
+  const own = s.players[0];
+  if (!s.live || s.base > 1 || (s.base === 1 && !s.advances.includes(1))) return [];
+  if (s.drawn ? s.waits[s.drawn.kind] : shanten(s.hand, s.need) < 0) return [];
+  if (own.accepted) return s.drawn && !s.furiten ? [s.drawn.kind] : [];
+  const good = s.base ? s.advances : s.keeps, legal = new Set(can.discards.map((t) => t.kind));
+  const c = Uint8Array.from(s.hand), melds = s.melds, near = new Int8Array(34), out = [];
+  for (let k = 0; k < 34; k++) {
+    if (!good[k] || !c[k] || !(own.reached || legal.has(k))) continue;
+    c[k]--;
+    neighbours(c, s.need, 1, near);
+    const wins = [];
+    for (let w = 0; w < 34; w++) if (w !== k && near[w] === -1) wins.push(w);
+    if (!wins.some((w) => s.thrown[w]) && wins.some((w) => {
+      if (s.seen[w] >= 4) return false;
+      c[w]++;
+      const v = evaluateWin({ counts: c, melds, tile: w, tsumo: false, round: s.round, seat: s.seat });
+      c[w]--;
+      return v !== null && (v.yakuman > 0 || v.han > 0);
+    })) out.push(k);
+    c[k]++;
+  }
+  return out;
+}
+
+/** 現在的實際向聽 @param {HandState} s */
+function actualShanten(s) {
+  if (!s.turn) return s.base;
+  if (s.base) return s.base - (s.drawn && s.advances.includes(1) ? 1 : 0);
+  if (s.drawn) return s.waits[s.drawn.kind] ? -1 : 0;
+  return shanten(s.hand, s.need);
+}
+
+/** 889–1011：單人期望值 @param {Grid} g @param {HandState} s @param {boolean} canWin */
+function drawSolo(g, s, canWin) {
+  const value = (/** @type {number} */ x) => { g.fill(889, Math.min(1, x / 100000)); g.fill(890, Math.min(1, x / 30000)); };
+  const from = !s.turn && s.offered ? s.offered.from : 0, live = from ? s.live - (4 - from) : s.live;
+  const now = actualShanten(s), draws = Math.floor(live / 4);
+  if (s.live < 4 || now < 0 || draws < 1) { if (canWin) value(currentIncome(s)); return; }
+
+  const wall = s.seen.map((n) => 4 - n), counts = Uint8Array.from(s.hand);
+  // 立直後摸到不能胡的牌：先打掉，當作等摸牌
+  const forced = s.turn && s.players[0].accepted && s.drawn ? s.drawn : null;
+  let reds = s.handReds;
+  if (forced) { counts[forced.kind]--; if (forced.red) reds &= ~(1 << fiveSuit(forced.kind)); }
+  const options = soloOptions({
+    counts, reds, melds: s.melds, wall, wallReds: 7 & ~s.seenReds, shanten: now, mustDiscard: s.turn && !forced,
+    draws, lastTile: live % 4 === 0, closed: s.closed, riichi: s.closed && s.scores[0] >= 1000, firstTurn: s.untouched,
+    indicators: s.indicators.length, dora: s.dora, meldDora: s.meldDora(0), round: s.round, seat: s.seat, dealer: s.oya === 0,
+  });
+  if (forced) options[0].discard = forced.kind;
+
+  const best = options.reduce((a, b) => (richerThan(b, a) ? b : a)), top = best.curve ? best.curve.value[0] : 0;
+  value(top);
+  if (s.turn) {
+    for (const x of options) for (const k of x.accepts) g.mark((x.worse ? 925 : 891) + x.discard, k);
+    g.mark(959, options.reduce((a, b) => (widerThan(b, a) ? b : a)).discard);
+  } else for (const k of options[0].accepts) g.mark(960, k);
+
+  if (!best.curve || !(best.curve.ready[0] > 0)) return;
+  const scale = top < 1 ? 0 : Math.fround(1 / top);
+  for (const { discard, curve } of options) {
+    if (!curve) continue;
+    const put = (/** @type {number} */ row, /** @type {number} */ x) => { if (discard < 0) g.fill(row, x); else g.mark(row, discard, x); };
+    for (let i = 0; i < Math.min(POINTS, draws) && curve.ready[i] > 0; i++) {
+      put(961 + i, curve.ready[i]);
+      put(978 + i, curve.win[i]);
+      put(995 + i, Math.min(1, curve.value[i] * scale));
+    }
+  }
+}
+
+/** 現在胡的點數，一律用自摸的總收入公式 @param {HandState} s */
+function currentIncome(s) {
+  const own = s.players[0], tsumo = s.turn, tile = tsumo ? s.drawn : s.offered && s.offered.tile, dealer = s.oya === 0;
+  if (!tile) return 0;
+  if (tsumo && s.untouched) return tsumoIncome(0, 0, 1, dealer);
+  const counts = Uint8Array.from(s.hand);
+  if (!tsumo) counts[tile.kind]++;
+  const w = evaluateWin({ counts, melds: s.melds, tile: tile.kind, tsumo, round: s.round, seat: s.seat });
+  if (!w) return 0;
+  let han = w.han + s.handDora() + s.meldDora(0);
+  if (!tsumo) han += s.dora[tile.kind] + (tile.red ? 1 : 0);
+  if (own.accepted) han += 1 + (s.doubleRiichi ? 1 : 0) + (s.ippatsu ? 1 : 0);
+  if (tsumo) han += (s.closed ? 1 : 0) + (s.rinshan || !s.live ? 1 : 0);
+  else han += (s.live ? 0 : 1) + (s.chankan ? 1 : 0);
+  return tsumoIncome(han, w.fu, w.yakuman, dealer);
+}
+
+});
+// ── src/ai/riichi/model/hand-state.js
+define("src/ai/riichi/model/hand-state.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "HandState": { enumerable: true, get: () => HandState },
+  "bits": { enumerable: true, get: () => bits },
+});
+// @ts-check
+/** 由一個座位看得到的事件，記住這一局的狀態。座位一律換成相對座位：0 自己、1 下家、2 對家、3 上家。 */
+const { FIVES, fiveSuit, parseTile, pointedBy } = __require("src/ai/riichi/model/tiles.js");
+const { neighbours, shanten } = __require("src/ai/riichi/model/distance.js");
+
+/** @typedef {import('./tiles.js').Tile} Tile */
+/** @typedef {import('./winning.js').Meld} Meld */
+/**
+ * @typedef {Object} Discard 一張捨牌
+ * @property {number} kind @property {boolean} red
+ * @property {boolean} dora 打出當時是不是寶牌
+ * @property {boolean} fromHand 手切 @property {boolean} declares 立直宣言牌
+ * @property {readonly number[]|null} called 之前的吃碰從手裡拿出的兩張牌種
+ * @property {readonly number[]} kongs 之前的槓的牌種
+ */
+/** @typedef {{meld:Meld, tiles:Tile[]}} OpenMeld 明的副露 */
+/**
+ * @typedef {Object} Player
+ * @property {(Discard|null)[]} river null 是空位
+ * @property {OpenMeld[]} open @property {number[]} closedKongs
+ * @property {Discard|null} lastFromHand @property {Discard|null} declared
+ * @property {boolean} reached 喊過立直 @property {boolean} accepted 立直費付了
+ */
+
+/** @returns {Player} */
+const newPlayer = () => ({ river: [], open: [], closedKongs: [], lastFromHand: null, declared: null, reached: false, accepted: false });
+
+class HandState {
+  /** @param {any} e start_kyoku @param {number} me 自己的絕對座位 */
+  constructor(e, me) {
+    this.me = me;
+    this.round = 27 + 'ESWN'.indexOf(e.bakaze);
+    this.kyoku = e.kyoku - 1;
+    this.honba = e.honba;
+    this.sticks = e.kyotaku;
+    this.oya = this.relative(e.oya);
+    this.seat = 27 + ((4 - this.oya) % 4);
+    /** @type {number[]} */
+    this.scores = [0, 1, 2, 3].map((r) => e.scores[(me + r) % 4]);
+    this.live = 70;
+    this.players = [0, 1, 2, 3].map(newPlayer);
+    for (let r = 0; r < this.oya; r++) this.players[r].river.push(null);
+
+    this.hand = new Uint8Array(34);
+    this.handReds = 0;
+    this.seen = new Uint8Array(34);
+    this.seenReds = 0;
+    /** @type {Tile[]} */
+    this.indicators = [];
+    this.dora = new Uint8Array(34);
+    /** 自己打過的牌種 */
+    this.thrown = new Uint8Array(34);
+
+    /** 給下一張捨牌的附註 @type {readonly number[]|null} */
+    this.called = null;
+    /** @type {number[]} */
+    this.kongs = [];
+    /** 別人剛打出或加槓的牌 @type {{tile:Tile, from:number, kakan:boolean}|null} */
+    this.offered = null;
+    /** 剛摸到的牌（到自己打牌為止） @type {Tile|null} */
+    this.drawn = null;
+    /** 輪到自己打牌 */
+    this.turn = false;
+
+    this.base = 6;
+    this.keeps = new Uint8Array(34);
+    this.advances = new Uint8Array(34);
+    this.waits = new Uint8Array(34);
+    this.furiten = false;
+    /** 這張可以胡的牌還在決定，過了才算振聽 */
+    this.passing = false;
+
+    this.untouched = true;
+    this.doubleRiichi = false;
+    this.ippatsu = false;
+    /** 可以搶槓的加槓：下一個事件才結束一發 */
+    this.ippatsuEnding = false;
+    this.rinshan = false;
+    this.chankan = false;
+
+    this.addIndicator(parseTile(e.dora_marker));
+    for (const name of e.tehais[me]) this.take(parseTile(name));
+    this.measureWaiting();
+  }
+
+  /** @param {number} seat 絕對座位 */
+  relative(seat) { return (seat - this.me + 4) % 4; }
+  get melds() { const p = this.players[0]; return [...p.open.map((x) => x.meld), ...p.closedKongs.map((kind) => /** @type {Meld} */ ({ type: 'closedKong', kind }))]; }
+  get need() { return 4 - this.players[0].open.length - this.players[0].closedKongs.length; }
+  get closed() { return !this.players[0].open.length; }
+
+  /** @param {Tile} t */
+  see(t) { this.seen[t.kind]++; if (t.red) this.seenReds |= 1 << fiveSuit(t.kind); }
+  /** 拿進自己手裡 @param {Tile} t */
+  take(t) { this.see(t); this.hand[t.kind]++; if (t.red) this.handReds |= 1 << fiveSuit(t.kind); }
+  /** 從自己手裡拿出去 @param {Tile} t */
+  give(t) { this.hand[t.kind]--; if (t.red) this.handReds &= ~(1 << fiveSuit(t.kind)); }
+  /** @param {Tile} t */
+  addIndicator(t) { this.see(t); this.indicators.push(t); this.dora[pointedBy(t.kind)]++; }
+
+  /** 等摸牌時：基準向聽、聽的牌、振聽 */
+  measureWaiting() {
+    if (this.players[0].accepted) return;
+    this.base = Math.max(0, shanten(this.hand, this.need));
+    this.waits.fill(0);
+    this.furiten = false;
+    this.passing = false;
+    if (this.base) return;
+    const near = new Int8Array(34);
+    neighbours(this.hand, this.need, 1, near);
+    for (let k = 0; k < 34; k++) {
+      if (near[k] !== -1) continue;
+      if (this.thrown[k]) this.furiten = true;
+      if (this.seen[k] < 4) this.waits[k] = 1;
+    }
+  }
+
+  /** 要打牌時：打哪些不退、哪些前進 */
+  measureDiscards() {
+    if (this.players[0].accepted) return;
+    const near = new Int8Array(34);
+    neighbours(this.hand, this.need, -1, near);
+    for (let k = 0; k < 34; k++) { this.keeps[k] = near[k] === this.base ? 1 : 0; this.advances[k] = near[k] < this.base ? 1 : 0; }
+  }
+
+  /** @param {any} e */
+  feed(e) {
+    if (this.passing) { this.furiten = true; this.passing = false; }
+    if (this.ippatsuEnding) { this.ippatsu = false; this.ippatsuEnding = false; }
+    this.chankan = false;
+    const who = e.actor === undefined ? -1 : this.relative(e.actor);
+    switch (e.type) {
+      case 'tsumo': this.onDraw(who, e); break;
+      case 'dahai': this.onDiscard(who, e); break;
+      case 'chi': case 'pon': case 'daiminkan': this.onCall(who, e); break;
+      case 'kakan': this.onAddedKong(who, e); break;
+      case 'ankan': this.onClosedKong(who, e); break;
+      case 'dora': this.addIndicator(parseTile(e.dora_marker)); break;
+      case 'reach':
+        this.players[who].reached = true;
+        if (who === 0) this.doubleRiichi = this.untouched;
+        break;
+      case 'reach_accepted':
+        this.players[who].accepted = true;
+        this.scores[who] -= 1000;
+        this.sticks++;
+        if (who === 0) this.ippatsu = true;
+        break;
+      default: break;
+    }
+  }
+
+  /** @param {number} who @param {any} e */
+  onDraw(who, e) {
+    this.live--;
+    this.offered = null;
+    if (who) return;
+    this.drawn = parseTile(e.pai);
+    this.turn = true;
+    this.take(this.drawn);
+    this.measureDiscards();
+  }
+
+  /** @param {number} who @param {any} e */
+  onDiscard(who, e) {
+    const tile = parseTile(e.pai), p = this.players[who];
+    /** @type {Discard} */
+    const d = { ...tile, dora: this.dora[tile.kind] > 0, fromHand: !e.tsumogiri, declares: p.reached && !p.accepted, called: this.called, kongs: this.kongs };
+    this.called = null;
+    this.kongs = [];
+    p.river.push(d);
+    if (d.fromHand) p.lastFromHand = d;
+    if (d.declares) p.declared = d;
+    if (who) { this.see(tile); this.offer(tile, who, false); return; }
+    this.give(tile);
+    this.thrown[tile.kind] = 1;
+    this.turn = false;
+    this.drawn = null;
+    this.offered = null;
+    this.untouched = false;
+    this.ippatsu = false;
+    this.rinshan = false;
+    if (p.accepted) { if (this.waits[tile.kind]) this.furiten = true; } else this.measureWaiting();
+  }
+
+  /** 別人打出或加槓的牌 @param {Tile} tile @param {number} from @param {boolean} kakan */
+  offer(tile, from, kakan) {
+    this.offered = { tile, from, kakan };
+    if (this.waits[tile.kind] && !this.furiten) { this.passing = true; this.chankan = kakan; }
+  }
+
+  /** 吃、碰、明槓 @param {number} who @param {any} e */
+  onCall(who, e) {
+    const tile = parseTile(e.pai), used = /** @type {string[]} */ (e.consumed).map(parseTile), kinds = used.map((t) => t.kind), p = this.players[who];
+    const type = e.type === 'chi' ? 'run' : e.type === 'pon' ? 'triplet' : 'kong';
+    p.open.push({ meld: { type, kind: Math.min(tile.kind, ...kinds) }, tiles: [tile, ...used] });
+    if (type === 'kong') this.kongs.push(tile.kind); else this.called = kinds.sort((a, b) => a - b);
+    if (type !== 'run') for (let r = (this.relative(e.target) + 1) % 4; r !== who; r = (r + 1) % 4) this.players[r].river.push(null);
+    this.offered = null;
+    if (who) { used.forEach((t) => this.see(t)); this.untouched = false; this.ippatsu = false; return; }
+    used.forEach((t) => this.give(t));
+    if (type === 'kong') { this.rinshan = true; this.measureWaiting(); return; }
+    this.turn = true;
+    this.drawn = null;
+    this.base = Math.max(0, shanten(this.hand, this.need));
+    this.measureDiscards();
+  }
+
+  /** @param {number} who @param {any} e */
+  onAddedKong(who, e) {
+    const tile = parseTile(e.pai), pon = this.players[who].open.find((x) => x.meld.type === 'triplet' && x.meld.kind === tile.kind);
+    if (pon) { pon.meld = { type: 'kong', kind: tile.kind }; pon.tiles.push(tile); }
+    this.kongs.push(tile.kind);
+    if (who) {
+      this.see(tile);
+      this.offer(tile, who, true);
+      if (this.chankan) this.ippatsuEnding = true; else this.ippatsu = false;
+      return;
+    }
+    this.give(tile);
+    this.afterOwnKong();
+  }
+
+  /** @param {number} who @param {any} e */
+  onClosedKong(who, e) {
+    const used = /** @type {string[]} */ (e.consumed).map(parseTile), kind = used[0].kind;
+    this.players[who].closedKongs.push(kind);
+    this.kongs.push(kind);
+    this.untouched = false;
+    this.ippatsu = false;
+    this.offered = null;
+    if (who) { used.forEach((t) => this.see(t)); return; }
+    used.forEach((t) => this.give(t));
+    if (fiveSuit(kind) >= 0) this.handReds &= ~(1 << fiveSuit(kind));
+    this.afterOwnKong();
+  }
+
+  afterOwnKong() {
+    this.rinshan = true;
+    this.turn = false;
+    this.drawn = null;
+    this.measureWaiting();
+  }
+
+  /** 名次 0–3：同分時絕對座位小的在前 */
+  get rank() {
+    const mine = this.scores[0];
+    let rank = 0;
+    for (let r = 1; r < 4; r++) if (this.scores[r] > mine || (this.scores[r] === mine && (this.me + r) % 4 < this.me)) rank++;
+    return rank;
+  }
+
+  /** 副露和暗槓的寶牌（含赤） @param {number} who */
+  meldDora(who) {
+    const p = this.players[who];
+    let n = 0;
+    for (const x of p.open) for (const t of x.tiles) n += this.dora[t.kind] + (t.red ? 1 : 0);
+    for (const k of p.closedKongs) n += 4 * this.dora[k] + (FIVES.includes(k) ? 1 : 0);
+    return n;
+  }
+
+  /** 手牌的寶牌（含赤） */
+  handDora() {
+    let n = bits(this.handReds);
+    for (let k = 0; k < 34; k++) n += this.hand[k] * this.dora[k];
+    return n;
+  }
+}
+
+/** 三個位元裡有幾個 1 @param {number} mask */
+const bits = (mask) => (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
+
+});
+// ── src/ai/riichi/model/solo.js
+define("src/ai/riichi/model/solo.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "soloOptions": { enumerable: true, get: () => soloOptions },
+  "widerThan": { enumerable: true, get: () => widerThan },
+  "richerThan": { enumerable: true, get: () => richerThan },
+  "Search": { enumerable: true, get: () => Search },
+});
+// @ts-check
+/**
+ * 單人期望值表：假設沒有別人，自己連摸 T 次，每個時間點的聽牌率、胡牌率、期望得點。
+ *
+ * 所有中間值都逐步捨入成單精度，相加的順序也固定，不可以為了加速而合併同類項。
+ */
+const { discardOrder, fiveSuit, pointedBy } = __require("src/ai/riichi/model/tiles.js");
+const { codeOf, neighbours, shanten } = __require("src/ai/riichi/model/distance.js");
+const { evaluateWin, tsumoIncome } = __require("src/ai/riichi/model/winning.js");
+const { URA_ODDS } = __require("src/ai/riichi/model/ura-odds.js");
+
+const f32 = Math.fround;
+
+/**
+ * @typedef {Object} SoloSetup
+ * @property {Uint8Array} counts 暗手
+ * @property {number} reds 暗手的赤五，位元 0–2 是萬筒索
+ * @property {readonly import('./winning.js').Meld[]} melds
+ * @property {Uint8Array} wall 每種牌還沒看到幾張（含赤）
+ * @property {number} wallReds 還沒看到的赤五，位元 0–2
+ * @property {number} shanten 現在的實際向聽，0 以上
+ * @property {boolean} mustDiscard 手上多一張，要先打牌
+ * @property {number} draws 還能摸幾次
+ * @property {boolean} lastTile 最後一次摸牌是海底
+ * @property {boolean} closed 門清
+ * @property {boolean} riichi 會立直
+ * @property {boolean} firstTurn 第一巡無人動作
+ * @property {number} indicators 寶牌指示牌有幾張
+ * @property {Uint8Array} dora 每種牌的寶牌倍數
+ * @property {number} meldDora 副露和暗槓的寶牌（含赤）
+ * @property {number} round @property {number} seat @property {boolean} dealer
+ */
+/**
+ * @typedef {Object} Option 一種打法（不用打牌時 discard 是 −1）
+ * @property {number} discard
+ * @property {number} order 先丟的順序，會分普通五和赤五
+ * @property {boolean} worse 會退向聽
+ * @property {number[]} accepts 進張的牌種
+ * @property {number} total 進張張數
+ * @property {Curve|null} curve 只算進張時是 null
+ */
+/** @typedef {{ready:Float32Array, win:Float32Array, value:Float32Array}} Curve 每個時間點的聽牌率、胡牌率、期望得點 */
+
+/** 打 k 時打出的是不是赤五：只剩一張而且是赤的才是 @param {Uint8Array} counts 打之前的暗手 @param {number} reds @param {number} k */
+function throwsRed(counts, reds, k) {
+  const f = fiveSuit(k);
+  return f >= 0 && counts[k] === 1 && ((reds >> f) & 1) === 1;
+}
+
+/** @param {SoloSetup} o @returns {Option[]} */
+function soloOptions(o) {
+  const search = o.shanten <= 3 ? new Search(o) : null, need = 4 - o.melds.length;
+  const c = Uint8Array.from(o.counts), near = new Int8Array(34);
+  const describe = (/** @type {number} */ discard, /** @type {boolean} */ worse) => {
+    const now = shanten(c, need), accepts = [];
+    let total = 0;
+    neighbours(c, need, 1, near);
+    for (let k = 0; k < 34; k++) if (o.wall[k] && near[k] < now) { accepts.push(k); total += o.wall[k]; }
+    return { discard, order: discard < 0 ? 0 : discardOrder(discard, throwsRed(o.counts, o.reds, discard)), worse, accepts, total, curve: /** @type {Curve|null} */ (null) };
+  };
+  if (!o.mustDiscard) {
+    const only = describe(-1, false);
+    if (search) only.curve = search.result(-1);
+    return [only];
+  }
+  const after = new Int8Array(34), out = [];
+  neighbours(c, need, -1, after);
+  for (let k = 0; k < 34; k++) {
+    if (!c[k]) continue;
+    const worse = after[k] > o.shanten;
+    if (worse && search) continue;
+    c[k]--;
+    const option = describe(k, worse);
+    c[k]++;
+    if (search) option.curve = search.result(k);
+    out.push(option);
+  }
+  return out;
+}
+
+/** 進張比較：a 比 b 好 @param {Option} a @param {Option} b */
+function widerThan(a, b) {
+  if (a.worse !== b.worse) return b.worse;
+  if (a.total !== b.total) return a.total > b.total;
+  return a.order < b.order;
+}
+
+/** 一開始的得點、胡牌率、聽牌率依序比；都一樣再比進張 @param {Option} a @param {Option} b */
+function richerThan(a, b) {
+  if (a.curve && b.curve) for (const key of /** @type {const} */ (['value', 'win', 'ready'])) {
+    const x = a.curve[key][0], y = b.curve[key][0];
+    if (x !== y) return x > y;
+  }
+  return widerThan(a, b);
+}
+
+/**
+ * 一次搜尋。局面的三條曲線放在同一個 Float32Array：[聽牌率 T 格、胡牌率 T 格、得點 T 格]。
+ * 每摸一張有用的牌向聽正好減一，所以同樣的手牌一定摸走同樣的牌，用手牌當記憶的鍵就夠。
+ */
+class Search {
+  /** @param {SoloSetup} o */
+  constructor(o) {
+    this.o = o;
+    this.T = o.draws;
+    this.need = 4 - o.melds.length;
+    this.c = Uint8Array.from(o.counts);
+    this.reds = o.reds;
+    this.wall = Uint8Array.from(o.wall);
+    this.wallReds = o.wallReds;
+    /** 一開始的牌數，整個搜尋固定 */
+    this.size = o.wall.reduce((a, b) => a + b, 0);
+    this.drawn = 0;
+    this.routine = o.riichi ? 2 : o.closed ? 1 : 0;
+    /** @type {Map<number, Map<number, Float32Array>>} */
+    this.waiting = new Map();
+    /** @type {Map<number, Map<number, Float32Array>>} */
+    this.choosing = new Map();
+    /** @type {Float32Array[]} 有用的牌共 n 張：連續 j 次沒摸到的機率 */
+    this.miss = [];
+    /** @type {Float32Array[]} [n × 5 ＋ c]：[i × T ＋ j] 從 i 開始正好在 j 摸到 */
+    this.hit = [];
+  }
+
+  /** 打掉 k（−1 是不用打）之後的曲線，已經限制範圍 @param {number} k @returns {Curve} */
+  result(k) {
+    const { T } = this, { shanten: s } = this.o, had = this.reds;
+    if (k >= 0) this.drop(k);
+    const v = this.wait(s);
+    if (k >= 0) { this.c[k]++; this.reds = had; }
+    const rate = (/** @type {number} */ x) => Math.min(1, Math.max(0, x));
+    return {
+      ready: s === 0 ? new Float32Array(T).fill(1) : v.slice(0, T).map(rate),
+      win: v.slice(T, 2 * T).map(rate),
+      value: v.slice(2 * T).map((x) => Math.max(0, x)),
+    };
+  }
+
+  /** 打一張 @param {number} k */
+  drop(k) {
+    if (throwsRed(this.c, this.reds, k)) this.reds &= ~(1 << fiveSuit(k));
+    this.c[k]--;
+  }
+
+  /** 查記憶 @param {Map<number, Map<number, Float32Array>>} memo @param {() => Float32Array} make */
+  remember(memo, make) {
+    const { c } = this, a = codeOf(c, 0) * 1953125 + codeOf(c, 1), b = (codeOf(c, 2) * 78125 + codeOf(c, 3)) * 8 + this.reds;
+    let inner = memo.get(a);
+    if (!inner) memo.set(a, inner = new Map());
+    let v = inner.get(b);
+    if (!v) inner.set(b, v = make());
+    return v;
+  }
+
+  /** @param {number} n */
+  missTable(n) {
+    if (this.miss[n]) return this.miss[n];
+    const { T, size } = this, b = new Float32Array(T), last = Math.min(T - 1, size - n);
+    b[0] = 1;
+    for (let j = 0; j < last; j++) b[j + 1] = f32(f32(b[j] * (size - n - j)) / (size - j));
+    return (this.miss[n] = b);
+  }
+
+  /** @param {number} n 有用的牌共幾張 @param {number} c 這種牌幾張 */
+  hitTable(n, c) {
+    const at = n * 5 + c;
+    if (this.hit[at]) return this.hit[at];
+    const { T, size } = this, b = this.missTable(n), p = new Float32Array(T * T);
+    for (let i = 0; i < T; i++) for (let j = i; j < T; j++) if (b[i] && b[j]) p[i * T + j] = f32(f32(f32(c / (size - j)) * b[j]) / b[i]);
+    return (this.hit[at] = p);
+  }
+
+  /** 等摸牌的局面 @param {number} s 向聽 @returns {Float32Array} */
+  wait(s) { return this.remember(this.waiting, () => this.computeWait(s)); }
+
+  /** @param {number} s */
+  computeWait(s) {
+    const { T, c, wall, need, drawn } = this, near = new Int8Array(34), out = new Float32Array(3 * T);
+    neighbours(c, need, 1, near);
+    let n = 0;
+    for (let k = 0; k < 34; k++) if (wall[k]) { if (near[k] < s) n += wall[k]; else near[k] = 99; } else near[k] = 99;
+    for (let k = 0; k < 34; k++) {
+      if (near[k] === 99) continue;
+      const f = fiveSuit(k), red = f >= 0 && (this.wallReds >> f) & 1 ? 1 : 0, plain = wall[k] - red;
+      const win = s === 0 ? this.winOf(k) : null;
+      if (s === 0 && !win) continue;
+      for (let r = 0; r <= red; r++) {
+        const left = r ? 1 : plain;
+        if (!left) continue;
+        const p = this.hitTable(n, left);
+        c[k]++; wall[k]--; this.drawn++;
+        if (r) { this.reds |= 1 << f; this.wallReds &= ~(1 << f); }
+        if (win) this.addWins(out, p, this.incomes(win), drawn);
+        else this.addNext(out, p, this.remember(this.choosing, () => this.choose(s - 1)), s, drawn);
+        if (r) { this.reds &= ~(1 << f); this.wallReds |= 1 << f; }
+        c[k]--; wall[k]++; this.drawn--;
+      }
+    }
+    return out;
+  }
+
+  /** 時間點只需要從 from 起：摸到這裡至少已經過了那麼多次 @param {Float32Array} out @param {Float32Array} p @param {Float32Array} next @param {number} s @param {number} from */
+  addNext(out, p, next, s, from) {
+    const { T } = this;
+    for (let i = from; i < T; i++) {
+      let ready = out[i], win = out[T + i], value = out[2 * T + i];
+      const row = i * T;
+      for (let j = i; j < T - 1; j++) {
+        const q = p[row + j];
+        if (s > 1) ready = f32(ready + f32(q * next[j + 1]));
+        win = f32(win + f32(q * next[T + j + 1]));
+        value = f32(value + f32(q * next[2 * T + j + 1]));
+      }
+      if (s === 1) for (let j = i; j < T; j++) ready = f32(ready + p[row + j]);
+      out[i] = ready; out[T + i] = win; out[2 * T + i] = value;
+    }
+  }
+
+  /** @param {Float32Array} out @param {Float32Array} p @param {Float32Array} income [多出幾翻] @param {number} from */
+  addWins(out, p, income, from) {
+    const { T, o } = this, doubled = o.riichi && o.firstTurn && o.mustDiscard, instant = o.riichi ? 1 : 0;
+    for (let i = from; i < T; i++) {
+      let win = out[T + i], value = out[2 * T + i];
+      const row = i * T, base = doubled && i === 0 ? 1 : 0;
+      for (let j = i; j < T; j++) {
+        const q = p[row + j], x = base + (j === i ? instant : 0) + (o.lastTile && j === T - 1 ? 1 : 0);
+        win = f32(win + q);
+        value = f32(value + f32(q * income[x]));
+      }
+      out[T + i] = win; out[2 * T + i] = value;
+    }
+  }
+
+  /** 要打牌的局面：每個時間點挑一種打法 @param {number} s @returns {Float32Array} */
+  choose(s) {
+    const { T, c, reds, drawn } = this, near = new Int8Array(34), list = [];
+    neighbours(c, this.need, -1, near);
+    for (let k = 0; k < 34; k++) {
+      if (near[k] !== s) continue;
+      const order = discardOrder(k, throwsRed(c, reds, k));
+      this.drop(k);
+      list.push({ order, v: this.wait(s) });
+      c[k]++; this.reds = reds;
+    }
+    if (list.length === 1) return list[0].v;
+    list.sort((a, b) => a.order - b.order);
+    const out = new Float32Array(3 * T);
+    for (let i = drawn; i < T; i++) {
+      let best = list[0].v, top = Math.trunc(best[2 * T + i]);
+      for (let x = 1; x < list.length; x++) { const v = Math.trunc(list[x].v[2 * T + i]); if (v > top) { top = v; best = list[x].v; } }
+      out[i] = best[i]; out[T + i] = best[T + i]; out[2 * T + i] = best[2 * T + i];
+    }
+    return out;
+  }
+
+  /** 摸 k 胡的役；沒有任何役是 null @param {number} k */
+  winOf(k) {
+    const { o, c } = this;
+    c[k]++;
+    const w = evaluateWin({ counts: c, melds: o.melds, tile: k, tsumo: true, round: o.round, seat: o.seat });
+    c[k]--;
+    return w && (w.yakuman || w.han + this.routine) ? w : null;
+  }
+
+  /** 現在這手 14 張胡牌的得點：[多出 0–3 翻] @param {import('./winning.js').Win} w */
+  incomes(w) {
+    const { o, c } = this, out = new Float32Array(4);
+    if (w.yakuman) return out.fill(tsumoIncome(0, 0, w.yakuman, o.dealer));
+    let han = w.han + this.routine + o.meldDora + (this.reds & 1) + ((this.reds >> 1) & 1) + (this.reds >> 2);
+    for (let k = 0; k < 34; k++) han += c[k] * o.dora[k];
+    const odds = o.riichi ? this.uraOdds() : null;
+    for (let x = 0; x < 4; x++) {
+      if (!odds) { out[x] = tsumoIncome(han + x, w.fu, 0, o.dealer); continue; }
+      let sum = 0;
+      for (let m = 0; m < odds.length; m++) if (odds[m]) sum = f32(sum + f32(tsumoIncome(han + x + m, w.fu, 0, o.dealer) * f32(odds[m])));
+      out[x] = sum;
+    }
+    return out;
+  }
+
+  /** 裏寶牌中 0、1、2… 張的機率 */
+  uraOdds() {
+    const { o, c, wall } = this;
+    if (o.indicators > 1) return URA_ODDS[o.indicators - 2];
+    const ways = [0, 0, 0, 0, 0], total = this.size - this.drawn;
+    for (let k = 0; k < 34; k++) ways[c[pointedBy(k)]] += wall[k];
+    return ways.map((n) => n / total);
+  }
+}
+
+});
+// ── src/ai/riichi/model/tiles.js
+define("src/ai/riichi/model/tiles.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "KINDS": { enumerable: true, get: () => KINDS },
+  "FIVES": { enumerable: true, get: () => FIVES },
+  "fiveSuit": { enumerable: true, get: () => fiveSuit },
+  "isOutside": { enumerable: true, get: () => isOutside },
+  "parseTile": { enumerable: true, get: () => parseTile },
+  "pointedBy": { enumerable: true, get: () => pointedBy },
+  "discardOrder": { enumerable: true, get: () => discardOrder },
+});
+// @ts-check
+/**
+ * 模型用的牌種編號：0–8 萬、9–17 筒、18–26 索、27 東 28 南 29 西 30 北 31 白 32 發 33 中。
+ * 三元牌的順序和 src/core/tiles.js 不同，所以這裡自己解析牌名。
+ */
+
+/** @typedef {{kind:number, red:boolean}} Tile */
+
+const SUITS = 'mps', HONORS = 'ESWNPFC';
+const KINDS = 34;
+/** 三門的五 */
+const FIVES = Object.freeze([4, 13, 22]);
+
+/** 第幾門的五；不是五就是 −1 @param {number} k */
+const fiveSuit = (k) => (k < 27 && k % 9 === 4 ? (k - 4) / 9 : -1);
+/** 么九牌 @param {number} k */
+const isOutside = (k) => k >= 27 || k % 9 === 0 || k % 9 === 8;
+
+/** @param {string} name 牌名（不可以是 ?） @returns {Tile} */
+function parseTile(name) {
+  const honor = name.length === 1 ? HONORS.indexOf(name) : -1;
+  if (honor >= 0) return { kind: 27 + honor, red: false };
+  const suit = SUITS.indexOf(name[1]), rank = Number(name[0]);
+  if (suit < 0 || !(rank >= 1 && rank <= 9)) throw new Error(`看不懂的牌：${name}`);
+  return { kind: suit * 9 + rank - 1, red: name[2] === 'r' };
+}
+
+/** 指示牌指到的寶牌 @param {number} k */
+function pointedBy(k) {
+  if (k < 27) return k % 9 === 8 ? k - 8 : k + 1;
+  if (k < 31) return k === 30 ? 27 : k + 1;
+  return k === 33 ? 31 : k + 1;
+}
+
+/**
+ * 先丟的順序：字牌、么九、二八、三七、四六、普通五、赤五；同級編號小的先。數字小的先丟。
+ * @param {number} k @param {boolean} red 實際打出的是不是赤五
+ */
+function discardOrder(k, red) {
+  const level = red ? 6 : k >= 27 ? 0 : 1 + Math.min(k % 9, 8 - (k % 9));
+  return level * KINDS + k;
+}
+
+});
+// ── src/ai/riichi/model/ura-odds.js
+define("src/ai/riichi/model/ura-odds.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "URA_ODDS": { enumerable: true, get: () => URA_ODDS },
+});
+// @ts-check
+/** 自行統計的裏寶牌機率（standard 四家對戰，743 副立直胡牌）：[指示牌張數 − 2][中幾張] @type {readonly (readonly number[])[]} */
+const URA_ODDS = [
+  [0.423164, 0.358953, 0.155194, 0.046765, 0.0133, 0.001798, 0.000774, 0.000014, 0.000037],
+  [0.277536, 0.34224, 0.233892, 0.097618, 0.036257, 0.00852, 0.003073, 0.000635, 0.000161, 0.000064, 0.000004, 0, 0.000001],
+  [0.183111, 0.290911, 0.270303, 0.150965, 0.0708, 0.02217, 0.008395, 0.002287, 0.000733, 0.00025, 0.000061, 0.00001, 0.000004, 0.000001],
+  [0.121574, 0.232554, 0.27196, 0.191791, 0.111133, 0.043782, 0.018285, 0.005708, 0.002165, 0.000714, 0.000246, 0.000061, 0.000019, 0.000006, 0.000002],
+];
+
+});
+// ── src/ai/riichi/model/winning.js
+define("src/ai/riichi/model/winning.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "evaluateWin": { enumerable: true, get: () => evaluateWin },
+  "tsumoIncome": { enumerable: true, get: () => tsumoIncome },
+});
+// @ts-check
+/** 胡牌：役、符、點數。寶牌和立直這類情況役由呼叫的人加。 */
+const { isOutside } = __require("src/ai/riichi/model/tiles.js");
+const { codeOf } = __require("src/ai/riichi/model/distance.js");
+
+/** @typedef {{type:'run'|'triplet'|'kong'|'closedKong', kind:number}} Meld 副露或暗槓；順子的 kind 是最小的一張 */
+/** @typedef {{yakuman:number, han:number, fu:number}} Win han 只含牌型役 */
+/**
+ * @typedef {Object} WinSetup
+ * @property {Uint8Array} counts 暗手，含胡的那張
+ * @property {readonly Meld[]} melds
+ * @property {number} tile 胡哪一種牌
+ * @property {boolean} tsumo
+ * @property {number} round 場風的牌種
+ * @property {number} seat 自風的牌種
+ */
+
+/** 面子編號：順子是起點 0–33，刻子是 34＋牌種 */
+const TRIPLET = 34;
+/** @typedef {{pair:number, sets:number[]}} Split 一門的一種拆法；沒有將是 −1，牌種從 0 起 */
+
+/** 每門編碼 → 所有拆法 @type {[Map<number, Split[]>, Map<number, Split[]>]} */
+const splits = [new Map(), new Map()];
+
+/** @param {number} code @param {boolean} honor @returns {Split[]} */
+function splitsOf(code, honor) {
+  const memo = splits[honor ? 1 : 0], had = memo.get(code);
+  if (had) return had;
+  const c = new Uint8Array(12);
+  for (let i = 0, x = code; x; i++) { c[i] = x % 5; x = (x - c[i]) / 5; }
+  /** @type {Split[]} */
+  const out = [], sets = /** @type {number[]} */ ([]);
+  const walk = (/** @type {number} */ i, /** @type {number} */ pair) => {
+    while (i < 9 && !c[i]) i++;
+    if (i === 9) { out.push({ pair, sets: sets.slice() }); return; }
+    if (c[i] >= 3) { c[i] -= 3; sets.push(TRIPLET + i); walk(i, pair); sets.pop(); c[i] += 3; }
+    if (pair < 0 && c[i] >= 2) { c[i] -= 2; walk(i, i); c[i] += 2; }
+    if (!honor && i < 7 && c[i + 1] && c[i + 2]) {
+      c[i]--; c[i + 1]--; c[i + 2]--; sets.push(i);
+      walk(i, pair);
+      sets.pop(); c[i]++; c[i + 1]++; c[i + 2]++;
+    }
+  };
+  walk(0, -1);
+  memo.set(code, out);
+  return out;
+}
+
+const GREEN = new Set([19, 20, 21, 23, 25, 32]);
+
+/** 只看有哪些牌的役 @param {WinSetup} o */
+function tileFacts(o) {
+  let suits = 0, honors = false, outside = true, simple = true, terminals = true, green = true;
+  const look = (/** @type {number} */ k) => {
+    if (k < 27) suits |= 1 << ((k / 9) | 0); else { honors = true; terminals = false; }
+    if (isOutside(k)) simple = false; else { outside = false; terminals = false; }
+    if (!GREEN.has(k)) green = false;
+  };
+  for (let k = 0; k < 34; k++) if (o.counts[k]) look(k);
+  for (const m of o.melds) { look(m.kind); if (m.type === 'run') { look(m.kind + 1); look(m.kind + 2); } }
+  const oneSuit = suits === 1 || suits === 2 || suits === 4;
+  return { suits, honors, outside, simple, terminals, green, oneSuit };
+}
+
+/** a 比 b 好 @param {Win} a @param {Win|null} b */
+const better = (a, b) => !b || a.yakuman > b.yakuman || (a.yakuman === b.yakuman && (a.han > b.han || (a.han === b.han && a.fu > b.fu)));
+
+/** 最好的算法；不是胡牌型就是 null（沒有役時 han 是 0） @param {WinSetup} o @returns {Win|null} */
+function evaluateWin(o) {
+  const { counts, melds } = o, closed = melds.every((m) => m.type === 'closedKong'), facts = tileFacts(o);
+  /** @type {Win|null} */
+  let best = null;
+  const offer = (/** @type {Win} */ w) => { if (w.han >= 5) w.fu = 0; if (better(w, best)) best = w; };
+  const colour = facts.oneSuit ? (facts.honors ? (closed ? 3 : 2) : closed ? 6 : 5) : 0;
+
+  if (!melds.length) {
+    let pairs = 0, edge = 0;
+    for (let k = 0; k < 34; k++) { if (counts[k] === 2) pairs++; if (counts[k] && isOutside(k)) edge++; }
+    if (edge === 13 && facts.outside) return { yakuman: 1, han: 0, fu: 0 };
+    if (pairs === 7) {
+      if (!facts.suits) offer({ yakuman: 1, han: 0, fu: 0 });
+      else offer({ yakuman: 0, han: 2 + (facts.simple ? 1 : 0) + (facts.outside ? 2 : 0) + colour, fu: 25 });
+    }
+  }
+
+  const parts = [0, 1, 2, 3].map((s) => splitsOf(codeOf(counts, s), s === 3));
+  const need = 4 - melds.length;
+  /** @type {number[]} */
+  const sets = [];
+  const combine = (/** @type {number} */ s, /** @type {number} */ pair) => {
+    if (s === 4) { if (pair >= 0 && sets.length === need) offer(judge(o, sets, pair, closed, facts, colour)); return; }
+    for (const p of parts[s]) {
+      if (p.pair >= 0 && pair >= 0) continue;
+      const size = sets.length;
+      for (const x of p.sets) sets.push(x + s * 9);
+      combine(s + 1, p.pair >= 0 ? p.pair + s * 9 : pair);
+      sets.length = size;
+    }
+  };
+  combine(0, -1);
+  return best;
+}
+
+/**
+ * 一種拆法的役和符。
+ * @param {WinSetup} o @param {readonly number[]} sets 暗手的面子 @param {number} pair @param {boolean} closed
+ * @param {ReturnType<typeof tileFacts>} facts @param {number} colour 染手的翻數 @returns {Win}
+ */
+function judge(o, sets, pair, closed, facts, colour) {
+  const { melds, tile, tsumo, round, seat } = o;
+  const runs = /** @type {number[]} */ ([]);
+  let triplets = 0, runKinds = 0, hidden = 0, kongs = 0, han = 0, fu = 20, dragons = 0, winds = 0, allEdge = isOutside(pair);
+  /** 刻子和槓子的牌種，用位元記 */
+  const tripletSuits = [0, 0, 0], runSuits = [0, 0, 0];
+  const addRun = (/** @type {number} */ k) => { runSuits[(k / 9) | 0] |= 1 << (k % 9); runKinds++; if (k % 9 !== 0 && k % 9 !== 6) allEdge = false; };
+  const addTriplet = (/** @type {number} */ k, /** @type {boolean} */ secret, /** @type {boolean} */ kong) => {
+    triplets++;
+    if (secret) hidden++;
+    if (kong) kongs++;
+    fu += (secret ? 4 : 2) * (kong ? 4 : 1) * (isOutside(k) ? 2 : 1);
+    if (k < 27) tripletSuits[(k / 9) | 0] |= 1 << (k % 9);
+    else if (k >= 31) { dragons++; han++; } else { winds++; if (k === round) han++; if (k === seat) han++; }
+    if (!isOutside(k)) allEdge = false;
+  };
+
+  let onRun = false, twoSided = false, narrow = pair === tile;
+  for (const x of sets) {
+    if (x >= TRIPLET) continue;
+    runs.push(x); addRun(x);
+    const at = tile - x;
+    if (at < 0 || at > 2) continue;
+    onRun = true;
+    if (at === 1 || (at === 2 && x % 9 === 0) || (at === 0 && x % 9 === 6)) narrow = true; else twoSided = true;
+  }
+  let openedByRon = false;
+  for (const x of sets) {
+    if (x < TRIPLET) continue;
+    const exposed = !tsumo && !onRun && x - TRIPLET === tile;
+    if (exposed) openedByRon = true;
+    addTriplet(x - TRIPLET, !exposed, false);
+  }
+  for (const m of melds) {
+    if (m.type === 'run') addRun(m.kind);
+    else addTriplet(m.kind, m.type === 'closedKong', m.type !== 'triplet');
+  }
+
+  let yakuman = 0;
+  if (hidden === 4) yakuman++;
+  if (dragons === 3) yakuman++;
+  if (winds === 4 || (winds === 3 && pair >= 27 && pair < 31)) yakuman++;
+  if (!facts.suits) yakuman++;
+  if (facts.terminals) yakuman++;
+  if (facts.green) yakuman++;
+  if (kongs === 4) yakuman++;
+  if (!melds.length && facts.oneSuit && !facts.honors && nineGates(o.counts)) yakuman++;
+  if (yakuman) return { yakuman, han: 0, fu: 0 };
+
+  const pairFu = (pair >= 31 ? 2 : 0) + (pair === round ? 2 : 0) + (pair === seat ? 2 : 0);
+  const pinfu = closed && runs.length === 4 && pairFu === 0 && twoSided;
+  if (pinfu) han++;
+  if (facts.simple) han++;
+  if (closed) {
+    runs.sort((a, b) => a - b);
+    let same = 0;
+    for (let i = 1; i < runs.length; i++) if (runs[i] === runs[i - 1]) { same++; i++; }
+    han += same === 2 ? 3 : same;
+  }
+  if (runSuits[0] & runSuits[1] & runSuits[2]) han += closed ? 2 : 1;
+  else if (tripletSuits[0] & tripletSuits[1] & tripletSuits[2]) han += 2;
+  if (runSuits.some((b) => (b & 0b1001001) === 0b1001001)) han += closed ? 2 : 1;
+  if (triplets === 4) han += 2;
+  if (hidden === 3) han += 2;
+  if (kongs === 3) han += 2;
+  if (facts.outside) han += 2;
+  else if (allEdge && runKinds) han += (facts.honors ? 1 : 2) + (closed ? 1 : 0);
+  if (dragons === 2 && pair >= 31) han += 2;
+  han += colour;
+
+  fu += pairFu;
+  if (fu === 20) fu = !closed ? 30 : (pinfu ? 20 : 30) + (tsumo ? 0 : 10);
+  else {
+    if (tsumo) fu += 2; else if (closed) fu += 10;
+    if (narrow && !openedByRon) fu += 2;
+    fu = Math.ceil(fu / 10) * 10;
+  }
+  return { yakuman: 0, han, fu };
+}
+
+/** 九蓮寶燈（已知是清一色、沒有副露） @param {Uint8Array} c */
+function nineGates(c) {
+  let start = 0;
+  while (start < 27 && !(c[start] + c[start + 1] + c[start + 2])) start += 9;
+  for (let r = 0; r < 9; r++) if (c[start + r] < (r === 0 || r === 8 ? 3 : 1)) return false;
+  return true;
+}
+
+const roundUp = (/** @type {number} */ n) => Math.ceil(n / 100) * 100;
+
+/** 自摸的總收入 @param {number} han 所有翻數 @param {number} fu @param {number} yakuman @param {boolean} dealer */
+function tsumoIncome(han, fu, yakuman, dealer) {
+  let base;
+  if (yakuman) base = 8000 * yakuman;
+  else if (han >= 13) base = 8000;
+  else if (han >= 11) base = 6000;
+  else if (han >= 8) base = 4000;
+  else if (han >= 6) base = 3000;
+  else if (han >= 5) base = 2000;
+  else base = Math.min(2000, fu * 2 ** (han + 2));
+  return dealer ? 3 * roundUp(base * 2) : roundUp(base * 2) + 2 * roundUp(base);
 }
 
 });
@@ -2816,20 +4358,25 @@ Object.defineProperties(exports, {
 // @ts-check
 /** 日麻沙盒的瀏覽器入口：接上牌局流程、畫布、滑鼠、聲音和設定。主控台可以用 window.riichi */
 const { BOT_STYLE_NAMES, createBot } = __require("src/ai/riichi/bots.js");
+const { ModelBot, oneAtATime } = __require("src/ai/riichi/model/bot.js");
 const { AudioEngine } = __require("src/audio/engine.js");
 const { kindOf } = __require("src/core/tiles.js");
 const { DEFAULT_OPTIONS, RiichiTable } = __require("src/runtime/riichi/table.js");
 const { adviceView } = __require("src/view/riichi/advice.js");
 const { HEIGHT, WIDTH, buildScene, hitAt } = __require("src/view/riichi/scene.js");
 const { RiichiPainter } = __require("src/view/riichi/painter.js");
+const { loadModel } = __require("src/browser/riichi/model.js");
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const STORE = 'riichi-sandbox';
 /** 記得上次的設定；讀不到（無痕、file://）就用預設 */
 function load() { try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') ?? {}; } catch { return {}; } }
 const saved = load(), params = new URLSearchParams(location.search);
-const settings = { speed: 1, timer: true, rounds: 2, sound: true, opponent: 'standard', advice: false, ...saved };
-if (!(settings.opponent in BOT_STYLE_NAMES)) settings.opponent = 'standard';
+const settings = { speed: 1, timer: true, rounds: 2, sound: true, opponent: 'standard', helper: 'standard', advice: false, ...saved };
+/** 選單：規則型的幾種，和模型版 */
+const MODEL = 'model', KINDS = /** @type {Record<string, string>} */ ({ ...BOT_STYLE_NAMES, [MODEL]: '模型版（Mortal-S42）' });
+if (!Object.hasOwn(KINDS, settings.opponent)) settings.opponent = 'standard';
+if (!Object.hasOwn(KINDS, settings.helper)) settings.helper = 'standard';
 function save() { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* 存不了就算了 */ } }
 
 const audio = new AudioEngine({ settings: { music: false, sfx: settings.sound, voice: settings.sound } });
@@ -2851,8 +4398,28 @@ function sounds(events) {
   }
 }
 
-/** 第 0 個替你打、給你建議，一律用標準；另外三家照選的打法 */
-function lineup() { return ['standard', settings.opponent, settings.opponent, settings.opponent].map((kind) => createBot(kind)); }
+/** 模型載入好了才有 @type {import('../../ai/riichi/model/bot.js').Engine|null} */
+let engine = null;
+/** 第 0 個替你打、給你建議；另外三家是對手。模型還沒載入好的先用標準 */
+function lineup() { return [settings.helper, settings.opponent, settings.opponent, settings.opponent].map((kind) => (kind !== MODEL ? createBot(kind) : engine ? new ModelBot(engine) : createBot('standard'))); }
+
+/** @param {string} text */
+function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
+
+/** 照設定換人；要用模型就先載入，載入不了就說清楚並改回標準 */
+async function seat() {
+  if (!engine && [settings.helper, settings.opponent].includes(MODEL)) {
+    notice('模型載入中（約 60 MB）……');
+    try { engine = oneAtATime(await loadModel()); notice(''); } catch (e) {
+      console.error(e);
+      if (settings.helper === MODEL) settings.helper = 'standard';
+      if (settings.opponent === MODEL) settings.opponent = 'standard';
+      notice(`模型版載入失敗，已改用規則型「標準」。原因：${/** @type {any} */ (e)?.message ?? e}`);
+      sync();
+    }
+  }
+  table.bots = lineup();
+}
 
 const table = new RiichiTable({
   bots: lineup(), options: { ...DEFAULT_OPTIONS, speed: settings.speed, timer: settings.timer, advice: settings.advice },
@@ -2879,6 +4446,8 @@ function pointed(f) {
   return { hover: tile, hoverKind: tile === null ? null : kindOf(tile), waits, act };
 }
 
+/** 建議欄下面的說明 */
+const HELP = { rule: $('advice-help').textContent, model: '分數是模型對每個選擇的評價，越高越好，只能跟同一次的其他選擇比。模型不會說理由，也沒有放槍率。只用你看得到的牌。' };
 /** 正在顯示的建議 @type {any} */
 let shown = null;
 /** 右邊那一欄：輪到你時更新；打完之後留著變暗，方便回頭看 @param {any} a */
@@ -2889,6 +4458,7 @@ function showAdvice(a) {
   shown = a;
   const v = adviceView(a), cell = (/** @type {string} */ tag, /** @type {string} */ text, name = '') => { const e = document.createElement(tag); e.textContent = text; e.className = name; return e; };
   $('advice-title').textContent = v.title;
+  $('advice-help').textContent = a.model ? HELP.model : HELP.rule;
   $('advice-note').textContent = v.note;
   $('advice-cols').replaceChildren(...(v.rows.length ? v.head : []).map((t) => cell('th', t)));
   $('advice-rows').replaceChildren(...v.rows.map((r) => {
@@ -2956,15 +4526,18 @@ addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') &&
 // ---------------------------------------------------------------- 設定
 function sync() {
   $('speed').value = String(settings.speed); $('timer').checked = settings.timer; $('sound').checked = settings.sound; $('rounds').value = String(settings.rounds);
-  $('opponent').value = settings.opponent; $('advise').checked = settings.advice;
+  $('opponent').value = settings.opponent; $('helper').value = settings.helper; $('advise').checked = settings.advice;
   $('peek').checked = table.options.peek; $('auto').checked = table.options.autoPlay;
 }
 $('gear').addEventListener('click', () => { audio.unlock(); $('panel').hidden = !$('panel').hidden; sync(); });
 $('speed').addEventListener('change', () => { settings.speed = Number($('speed').value); table.set({ speed: settings.speed }); save(); });
 $('timer').addEventListener('change', () => { settings.timer = $('timer').checked; table.set({ timer: settings.timer }); save(); });
 $('sound').addEventListener('change', () => { settings.sound = $('sound').checked; audio.setSettings({ sfx: settings.sound, voice: settings.sound }); save(); });
-for (const [value, label] of Object.entries(BOT_STYLE_NAMES)) $('opponent').add(new Option(label, value));
-$('opponent').addEventListener('change', () => { settings.opponent = $('opponent').value; table.bots = lineup(); save(); });
+for (const id of ['opponent', 'helper']) {
+  for (const [value, label] of Object.entries(KINDS)) $(id).add(new Option(label, value));
+  $(id).addEventListener('change', () => { settings[/** @type {'opponent'|'helper'} */ (id)] = $(id).value; save(); void seat(); });
+}
+$('notice').addEventListener('click', () => notice(''));
 $('advise').addEventListener('change', () => { settings.advice = $('advise').checked; table.set({ advice: settings.advice }); layoutAdvice(); save(); });
 $('peek').addEventListener('change', () => table.set({ peek: $('peek').checked }));
 $('auto').addEventListener('change', () => table.set({ autoPlay: $('auto').checked }));
@@ -2975,6 +4548,7 @@ $('restart').addEventListener('click', () => { start({ seed: $('seed').value.tri
 function start({ seed = `${Date.now().toString(36)}`, rounds = settings.rounds, ...rest } = {}) {
   $('error').hidden = true;
   $('seed').placeholder = `這一場：${seed}`;
+  table.bots = lineup(); // 模型版記得這一場發生過的事，新的一場就換新的
   void table.play({ seed, rules: { rounds }, ...rest });
 }
 
@@ -2983,8 +4557,47 @@ function start({ seed = `${Date.now().toString(36)}`, rounds = settings.rounds, 
 layoutAdvice();
 sync();
 if (params.has('auto')) table.set({ autoPlay: true });
-start({ seed: params.get('seed') ?? undefined, ...(params.has('rounds') ? { rounds: Number(params.get('rounds')) } : {}) });
+void seat().then(() => start({ seed: params.get('seed') ?? undefined, ...(params.has('rounds') ? { rounds: Number(params.get('rounds')) } : {}) }));
 requestAnimationFrame(paint);
+
+});
+// ── src/browser/riichi/model.js
+define("src/browser/riichi/model.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "loadModel": { enumerable: true, get: () => loadModel },
+});
+// @ts-check
+/** 在瀏覽器裡載入模型版要用的檔案。選了模型版才會載入，不選就完全不碰。檔案很大，所以放在網頁外面，要從伺服器開 */
+/** @typedef {import('../../ai/riichi/model/bot.js').Engine} Engine */
+
+const RUNTIME = 'vendor/onnxruntime-web/', MODEL = 'models/mortal-s42/model.onnx';
+/** @type {Promise<Engine>|null} */
+let loading = null;
+
+/** @returns {Promise<void>} */
+const script = (/** @type {string} */ src) => new Promise((ok, no) => {
+  const e = document.createElement('script');
+  e.src = src; e.onload = () => ok(); e.onerror = () => { e.remove(); no(new Error(`讀不到 ${src}`)); };
+  document.head.append(e);
+});
+
+/** @returns {Promise<Engine>} */
+async function open() {
+  if (location.protocol === 'file:' || location.protocol === 'data:') throw new Error('直接點開網頁檔讀不到模型，請用 node scripts/open.js 日麻沙盒 開');
+  if (!('ort' in globalThis)) await script(`${RUNTIME}ort.wasm.min.js`);
+  const { ort } = /** @type {any} */ (globalThis);
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.proxy = true; // 在背景算，牌桌的動畫才不會停
+  ort.env.wasm.wasmPaths = new URL(RUNTIME, document.baseURI).href;
+  const got = await fetch(MODEL);
+  if (!got.ok) throw new Error(`讀不到 ${MODEL}（${got.status}）`);
+  const session = await ort.InferenceSession.create(new Uint8Array(await got.arrayBuffer()), { executionProviders: ['wasm'] });
+  return { async run(obs, mask) { return (await session.run({ obs: new ort.Tensor('float32', obs, [1, 1012, 34]), mask: new ort.Tensor('bool', mask, [1, 46]) })).q.data; } };
+}
+
+/** 載入一次就一直用；失敗的話下次再選會重試 */
+function loadModel() { return loading ??= open().catch((e) => { loading = null; throw e; }); }
 
 });
 // ── src/core/analysis.js
@@ -3434,7 +5047,8 @@ class HandEngine {
     this.phase = 'deal';
     this.turnSeat = dealer;
     /** @type {GameEvent[]} */
-    this.events = [];
+    this.events = []; // 這一局的完整紀錄，取走之後也留著
+    this.drained = 0;
     this.seq = 0;
     /** @type {HandResult|null} */
     this.result = null;
@@ -3490,7 +5104,8 @@ class HandEngine {
     this.events.push(event);
   }
 
-  drainEvents() { const out = this.events; this.events = []; return out; }
+  /** 上次取走之後的新事件 */
+  drainEvents() { const out = this.events.slice(this.drained); this.drained = this.events.length; return out; }
 
   // ---------------------------------------------------------------- 開局與摸牌
 
@@ -4108,6 +5723,186 @@ class Match {
     if (!this.hand) throw new Error('尚未開局');
     const base = this.hand.observe(viewer), match = this.view();
     return { ...base, seats: base.seats.map((s) => ({ ...s, name: this.names[s.seat] ?? `座位${s.seat}`, score: match.scores[s.seat] })), match };
+  }
+}
+
+});
+// ── src/core/riichi/mjai.js
+define("src/core/riichi/mjai.js", function (exports, __require) {
+'use strict';
+Object.defineProperties(exports, {
+  "paiOfKind": { enumerable: true, get: () => paiOfKind },
+  "paiOf": { enumerable: true, get: () => paiOf },
+  "kindOfPai": { enumerable: true, get: () => kindOfPai },
+  "isRedPai": { enumerable: true, get: () => isRedPai },
+  "Feed": { enumerable: true, get: () => Feed },
+  "possibleActions": { enumerable: true, get: () => possibleActions },
+  "toAction": { enumerable: true, get: () => toAction },
+});
+// mjai 的牌名與「我們的引擎 → mjai」的轉換。這裡是裁判這一邊：哪些資訊能給打法看，全部由 Feed 決定。模型打法和外部打法的比賽都用這一份。
+const { kindOf } = __require("src/core/tiles.js");
+const { isRedFive } = __require("src/core/riichi/tiles.js");
+
+// 我們的字牌順序是東南西北中發白；mjai 是 E S W N P(白) F(發) C(中)
+const HONORS = ['E', 'S', 'W', 'N', 'C', 'F', 'P'];
+
+/** 牌種 → mjai 牌名 */
+const paiOfKind = (k, red = false) => (k >= 27 ? HONORS[k - 27] : `${(k % 9) + 1}${'mps'[(k / 9) | 0]}${red ? 'r' : ''}`);
+/** 牌 id → mjai 牌名 */
+const paiOf = (id) => paiOfKind(kindOf(id), isRedFive(id));
+/** mjai 牌名 → 牌種 */
+function kindOfPai(pai) {
+  const honor = HONORS.indexOf(pai);
+  if (honor >= 0) return 27 + honor;
+  const m = /^([1-9])([mps])(r?)$/.exec(pai);
+  if (!m || (m[3] && m[1] !== '5')) throw new RangeError(`不認得的 mjai 牌名：${pai}`);
+  return 'mps'.indexOf(m[2]) * 9 + Number(m[1]) - 1;
+}
+const isRedPai = (pai) => pai.endsWith('r');
+
+/** 一局開始：只有自己的配牌看得到 */
+function startKyoku(hand, seat, order, dora) {
+  return {
+    type: 'start_kyoku', bakaze: HONORS[hand.roundWind], dora_marker: paiOf(dora), kyoku: hand.dealer + 1, honba: hand.honba, kyotaku: 0, oya: hand.dealer,
+    scores: hand.points.slice(), tehais: [0, 1, 2, 3].map((s) => (s === seat ? order[s].map(paiOf) : new Array(13).fill('?'))),
+  };
+}
+
+/**
+ * 某一家看得到的事件，照發生順序轉成 mjai。懶人式：要這家決定時才把新的事件補上。
+ * 引擎事件裡看不到的東西（別家摸什麼、別家配牌、別家放過能胡的牌、種子）在這裡擋掉。
+ */
+class Feed {
+  constructor(seat) { this.seat = seat; this.match = null; this.hand = null; this.at = 0; this.reached = false; }
+
+  /** 上次之後的新事件 @returns {any[]} */
+  take(match) {
+    const out = [];
+    if (match !== this.match) {
+      this.match = match; this.hand = null;
+      out.push({ type: 'start_game', id: this.seat, names: ['0', '1', '2', '3'] });
+    }
+    if (match.hand !== this.hand) {
+      if (this.hand) this.drain(out);
+      this.hand = match.hand; this.at = 0; this.reached = false;
+    }
+    this.drain(out);
+    return out;
+  }
+
+  /** 對手已經收過自己的 reach（兩段式立直），之後引擎的立直事件不用再送 */
+  markReach() { this.reached = true; }
+
+  drain(out) {
+    const { hand } = this, { events } = hand;
+    while (this.at < events.length) {
+      if (events[this.at].type === 'handStart') {
+        const head = events[this.at], deals = events.slice(this.at + 1, this.at + 5), dora = events[this.at + 5];
+        if (deals.some((e) => e.type !== 'deal') || dora.type !== 'dora') throw new Error('開局的事件順序不對');
+        const order = [];
+        for (const e of deals) order[e.seat] = e.data.order;
+        out.push({ ...startKyoku(hand, this.seat, order, dora.tile), kyotaku: head.data.deposits, kyoku: this.match.current && hand === this.match.hand ? this.match.current.roundHand + 1 : hand.dealer + 1 });
+        this.at += 6;
+        continue;
+      }
+      this.convert(events[this.at++], out);
+    }
+  }
+
+  convert(e, out) {
+    const { hand } = this, actor = e.seat, meldOf = () => hand.players[actor].melds.find((m) => m.claimedTile === e.tile);
+    const others = (m, n) => m.tiles.filter((id) => id !== e.tile).slice(0, n).map(paiOf);
+    switch (e.type) {
+      case 'draw': out.push({ type: 'tsumo', actor, pai: actor === this.seat ? paiOf(e.tile) : '?' }); break;
+      case 'ready':
+        if (actor === this.seat && this.reached) this.reached = false;
+        else out.push({ type: 'reach', actor });
+        break;
+      case 'discard': out.push({ type: 'dahai', actor, pai: paiOf(e.tile), tsumogiri: e.data.fromDrawn }); break;
+      case 'deposit': out.push({ type: 'reach_accepted', actor }); break;
+      case 'chow': out.push({ type: 'chi', actor, target: e.data.from, pai: paiOf(e.tile), consumed: others(meldOf(), 2) }); break;
+      case 'pong': out.push({ type: 'pon', actor, target: e.data.from, pai: paiOf(e.tile), consumed: others(meldOf(), 2) }); break;
+      case 'kong': out.push({ type: 'daiminkan', actor, target: e.data.from, pai: paiOf(e.tile), consumed: others(meldOf(), 3) }); break;
+      case 'concealedKong': out.push({ type: 'ankan', actor, consumed: e.data.tiles.map(paiOf) }); break;
+      case 'addedKong': {
+        const m = hand.players[actor].melds.find((x) => x.type !== 'chow' && kindOf(x.tiles[0]) === e.data.kind);
+        out.push({ type: 'kakan', actor, pai: paiOf(e.tile), consumed: m.tiles.filter((id) => id !== e.tile).slice(0, 3).map(paiOf) });
+        break;
+      }
+      case 'dora': out.push({ type: 'dora', dora_marker: paiOf(e.tile) }); break;
+      case 'win': {
+        const r = hand.result;
+        for (const w of r.wins) out.push({ type: 'hora', actor: w.seat, target: r.loser ?? w.seat, pai: paiOf(r.tile), ura_markers: r.ura.map(paiOf), deltas: r.deltas.slice() });
+        out.push({ type: 'end_kyoku' });
+        break;
+      }
+      case 'exhaustiveDraw': out.push({ type: 'ryukyoku', reason: e.data.reason, tenpais: e.data.tenpai.slice(), deltas: e.data.deltas.slice() }, { type: 'end_kyoku' }); break;
+      case 'robKong': break; // 緊接著就是 hora，不用另外說
+      case 'pass': break;    // 誰放過能胡的牌是看不到的資訊
+      default: throw new Error(`沒有處理的引擎事件：${e.type}`);
+    }
+  }
+}
+
+/** 引擎給的合法動作 → mjai 的 possible_actions（順序跟引擎一樣） */
+function possibleActions(hand, req) {
+  const { seat } = req, p = hand.players[seat], out = [], ready = [];
+  const cut = (tile) => ({ pai: paiOf(tile), tsumogiri: tile === p.drawn });
+  const pick = (ids, k, n) => ids.filter((id) => kindOf(id) === k).sort((a, b) => a - b).slice(0, n).map(paiOf);
+  for (const o of req.options) switch (o.type) {
+    case 'tsumo': out.push({ type: 'hora', actor: seat, target: seat, pai: paiOf(p.drawn) }); break;
+    case 'ron': out.push({ type: 'hora', actor: seat, target: req.fromSeat, pai: paiOf(req.tile) }); break;
+    case 'abort': out.push({ type: 'ryukyoku', actor: seat, reason: 'kyushukyuhai' }); break;
+    case 'concealedKong': out.push({ type: 'ankan', actor: seat, consumed: pick([...p.hand, p.drawn], o.kind, 4) }); break;
+    case 'addedKong': {
+      const m = p.melds.find((x) => x.type === 'pong' && kindOf(x.tiles[0]) === o.kind);
+      out.push({ type: 'kakan', actor: seat, pai: pick([...p.hand, p.drawn], o.kind, 1)[0], consumed: m.tiles.map(paiOf) });
+      break;
+    }
+    case 'discard': if (o.ready) ready.push(cut(o.tile)); else out.push({ type: 'dahai', actor: seat, ...cut(o.tile) }); break;
+    case 'pong': out.push({ type: 'pon', actor: seat, target: req.fromSeat, pai: paiOf(req.tile), consumed: pick(p.hand, kindOf(req.tile), 2) }); break;
+    case 'kong': out.push({ type: 'daiminkan', actor: seat, target: req.fromSeat, pai: paiOf(req.tile), consumed: pick(p.hand, kindOf(req.tile), 3) }); break;
+    case 'chow': {
+      // 有赤五時，用赤的和不用赤的是兩種吃法；赤的在前
+      const [a, b] = [o.base, o.base + 1, o.base + 2].filter((k) => k !== kindOf(req.tile)).map((k) => [...new Set(pick(p.hand, k, 4))]);
+      for (const x of a) for (const y of b) out.push({ type: 'chi', actor: seat, target: req.fromSeat, pai: paiOf(req.tile), consumed: [x, y] });
+      break;
+    }
+    case 'pass': out.push({ type: 'none' }); break;
+    default: throw new Error(`沒有處理的動作：${o.type}`);
+  }
+  if (ready.length) out.push({ type: 'reach', actor: seat, candidates: ready });
+  return out;
+}
+
+const sorted = (list) => (Array.isArray(list) ? list.slice().sort().join() : '');
+
+/**
+ * 策略的回答 → 引擎的動作；不合法就回傳 null（由呼叫端計數）。
+ * 回答一定要對到 possible_actions 裡的某一個；reach 由呼叫端處理成兩段。
+ * @param {boolean} [riichi] 已經喊了立直，這次只能打 candidates 裡的牌
+ */
+function toAction(hand, req, reply, riichi = false) {
+  if (!reply || typeof reply.type !== 'string') return null;
+  const p = hand.players[req.seat], has = (type) => req.options.find((o) => o.type === type) ?? null;
+  if (reply.actor !== undefined && reply.actor !== req.seat) return null;
+  if (riichi && reply.type !== 'dahai') return null;
+  switch (reply.type) {
+    case 'none': return has('pass');
+    case 'hora': return has('tsumo') ?? has('ron');
+    case 'ryukyoku': return has('abort');
+    case 'dahai': return req.options.find((o) => o.type === 'discard' && !!o.ready === riichi && paiOf(o.tile) === reply.pai && (o.tile === p.drawn) === !!reply.tsumogiri) ?? null;
+    case 'ankan': return req.options.find((o) => o.type === 'concealedKong' && paiOfKind(o.kind) === String(reply.consumed?.[0]).replace('r', '')) ?? null;
+    case 'kakan': return req.options.find((o) => o.type === 'addedKong' && paiOfKind(o.kind) === String(reply.pai).replace('r', '')) ?? null;
+    case 'pon': { const c = possibleActions(hand, req).find((a) => a.type === 'pon'); return c && c.pai === reply.pai && sorted(c.consumed) === sorted(reply.consumed) ? has('pong') : null; }
+    case 'daiminkan': return has('kong') && paiOf(req.tile) === reply.pai ? has('kong') : null;
+    case 'chi': {
+      const c = possibleActions(hand, req).find((a) => a.type === 'chi' && a.pai === reply.pai && sorted(a.consumed) === sorted(reply.consumed));
+      if (!c) return null;
+      const base = Math.min(...[c.pai, ...c.consumed].map(kindOfPai));
+      return { type: 'chow', base, tiles: c.consumed.map((x) => p.hand.find((id) => paiOf(id) === x)) };
+    }
+    default: return null;
   }
 }
 
@@ -5079,7 +6874,7 @@ class RiichiTable {
       const picks = await Promise.all(asks.map(async (req) => {
         const obs = match.observe(req.seat);
         if (req.seat === ME) return { seat: ME, act: await this.mine(id, obs, req) };
-        return { seat: req.seat, act: this.bots[req.seat].decide(obs, req) };
+        return { seat: req.seat, act: await this.bots[req.seat].decide(obs, req, match) };
       }));
       this.check(id);
       const quiet = picks.every((p) => p.act.type === 'pass');
@@ -5138,7 +6933,7 @@ class RiichiTable {
 
   /** 這一步輪到你：自動的先處理，其餘等你按 @private @param {number} id @param {any} obs @param {any} req */
   async mine(id, obs, req) {
-    if (this.options.autoPlay) { if (req.kind === 'turn') await this.sleep(id, PACE.think); return this.bots[ME].decide(obs, req); }
+    if (this.options.autoPlay) { if (req.kind === 'turn') await this.sleep(id, PACE.think); return this.bots[ME].decide(obs, req, this.match); }
     const auto = this.automatic(obs, req);
     if (auto) { if (req.kind === 'turn') await this.sleep(id, PACE.own); return auto; }
     this.begin(req);
@@ -5255,8 +7050,10 @@ class RiichiTable {
     Object.assign(this.options, patch);
     const ask = this.ask;
     if (ask && this.answer && this.match) {
-      const obs = this.match.observe(ME), act = this.options.autoPlay ? this.bots[ME].decide(obs, ask.req) : this.automatic(obs, ask.req);
-      if (act) this.send(act);
+      const obs = this.match.observe(ME), act = this.options.autoPlay ? this.bots[ME].decide(obs, ask.req, this.match) : this.automatic(obs, ask.req);
+      // 模型打法要等它算完：先把這一題收走，免得算到一半你又自己打了
+      if (act?.then) { const done = this.answer; this.answer = null; act.then(done, this.onError); }
+      else if (act) this.send(act);
     }
     if (this.options.autoPlay) this.next();
     this.onChange();
@@ -5277,11 +7074,16 @@ class RiichiTable {
     return { waits: list.map((kind) => ({ kind, left: left[kind] })), furiten: p.passedForever || (tile === null && p.passed) || list.some((k) => river.has(k)) };
   }
 
-  /** 輪到你時，替你打的那個電腦會怎麼做；只給它看你看得到的（開著看四家手牌也一樣） @returns {import('../../ai/riichi/bots.js').Advice|null} */
+  /** 輪到你時，替你打的那個電腦會怎麼做；只給它看你看得到的（開著看四家手牌也一樣） @returns {import('../../ai/riichi/bots.js').Advice|{model:true, action:any, choices:any[]}|null} */
   advice() {
     const { ask, match } = this;
     if (!this.options.advice || !ask || !this.answer || !match) return null;
-    if (ask.advice === undefined) ask.advice = this.bots[ME].advise?.(match.observe(ME), ask.req) ?? null;
+    if (ask.advice === undefined) {
+      const bot = this.bots[ME];
+      ask.advice = bot.advise?.(match.observe(ME), ask.req) ?? null;
+      // 模型打法：算完再補上，先顯示空的
+      if (bot.suggest) bot.suggest(ask.req, match).then((/** @type {any} */ a) => { ask.advice = a; this.onChange(); }, this.onError);
+    }
     return ask.advice;
   }
 
@@ -5816,6 +7618,7 @@ Object.defineProperties(exports, {
   "adviceView": { enumerable: true, get: () => adviceView },
 });
 // @ts-check
+const { isRedPai, kindOfPai } = __require("src/core/riichi/mjai.js");
 /** 打牌建議要顯示的文字：純計算，不碰網頁。 */
 const { isRedFive } = __require("src/core/riichi/tiles.js");
 const { kindOf } = __require("src/core/tiles.js");
@@ -5838,12 +7641,30 @@ function actionText(a) {
   return NAMES[a.type] + (a.kind === undefined ? '' : ` ${nameOfKind(a.kind)}`);
 }
 
+/** mjai 牌名 → 顯示的牌名、花色 @param {string} pai */
+const tileOfPai = (pai) => ({ name: (isRedPai(pai) ? '赤' : '') + nameOfKind(kindOfPai(pai)), suit: kindOfPai(pai) < 27 ? pai[1] : 'z' });
+const MODEL_NAMES = /** @type {Record<string, string>} */ ({ hora: '和', ryukyoku: '流局（九種九牌）', none: '跳過', pon: '碰', daiminkan: '槓', reach: '立直' });
+/** @param {any} a @returns {{name:string, suit:string}} */
+function modelAction(a) {
+  if (a.type === 'dahai') return tileOfPai(a.pai);
+  if (a.type === 'chi') return { name: `吃（用 ${a.consumed.map((/** @type {string} */ p) => tileOfPai(p).name).join('、')}）`, suit: '' };
+  if (a.type === 'ankan' || a.type === 'kakan') return { name: `${a.type === 'ankan' ? '暗槓' : '加槓'} ${tileOfPai(a.pai ?? a.consumed[0]).name.replace('赤', '')}`, suit: '' };
+  return { name: MODEL_NAMES[a.type], suit: '' };
+}
+
+/** 模型版：只有每個選擇的分數，說不出理由 @param {{action:any, choices:{action:any, score:number}[]}} a */
+const modelView = (a) => ({
+  title: actionText(a.action), note: '模型版只有分數，沒有理由', head: ['選擇', '分數', '', ''],
+  rows: a.choices.map((c, i) => ({ ...modelAction(c.action), score: c.score.toFixed(2), rate: '', risky: false, shape: '', detail: '', best: i === 0 })),
+});
+
 /**
  * @typedef {{name:string, suit:string, score:string, rate:string, risky:boolean, shape:string, detail:string, best:boolean}} Row
- * @param {import('../../ai/riichi/bots.js').Advice} a
+ * @param {any} a  規則打法的 Advice，或模型版的 { model: true, action, choices }
  * @returns {{title:string, note:string, head:string[], rows:Row[]}}
  */
 function adviceView(a) {
+  if (a.model) return modelView(a);
   const score = (/** @type {number} */ v) => String(Math.round(v) + 0), call = a.action.type === 'pass' ? null : a.calls.find((c) => c.action === a.action);
   if (a.calls.length) {
     const rows = a.calls.map((c) => ({ name: actionText(c.action), suit: '', score: score(c.score), rate: '', risky: false, shape: stepsText(c.shanten), detail: `之後打 ${nameOfTile(c.discard)}`, best: c === call, sort: c.score }));

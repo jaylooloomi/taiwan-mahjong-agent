@@ -102,6 +102,8 @@ Win rates are close. Against most of these bots the main difference is **dealing
 
 Double-click `index.html` to play Taiwanese 16-tile mahjong, or `riichi.html` for four-player Japanese riichi mahjong. No installation and no internet connection needed. The riichi table lets you choose how the opponents play and can suggest your next move.
 
+Riichi has two kinds of player, and you can pick them separately for the opponents and for "play for me / give advice". The **rule-based** ones are our own and are the default. The **model** is [Mortal-S42](https://huggingface.co/haor/Mortal-S42), a neural network trained by a third party (Apache-2.0). It is stronger, but it only gives scores, not reasons. Its files are about 60 MB and cannot be read when you double-click the page, so start it with `node scripts/open.js 日麻沙盒`. If it cannot be loaded, the page tells you and uses the rule-based player instead.
+
 | | |
 |---|---|
 | ![The table after the opening deal](docs/images/table-overview.png) | ![The settlement panel after a self-drawn win](docs/images/win-settlement.png) |
@@ -114,6 +116,7 @@ It is also a research tool. The same seed always gives the same deal, and you ca
 screenshot ──▶ read tiles (sites/) ──▶ controller (src/live) ──▶ strategy (src/ai) ──▶ click ──▶ check that it worked
 ```
 
+| Riichi model (third-party model, licences) | [models/mortal-s42](models/mortal-s42/README.md) |
 To support another Taiwanese mahjong game, add a folder under `sites/` that does two things: turn a screenshot into a table state, and turn "discard this tile" into a position to click. For Japanese mahjong, the rules, the strategy ([how it works and how strong it is](docs/riichi-bot.md) and [the ranking of every strategy tested](docs/riichi-ranking.md), in Chinese) and a practice table are done, but the agent cannot play online riichi games yet.
 
 For development, `npm test` runs every test. Run `npm run build` after changing `src/`.

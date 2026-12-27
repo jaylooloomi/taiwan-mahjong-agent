@@ -64,7 +64,8 @@ export class HandEngine {
     this.phase = 'deal';
     this.turnSeat = dealer;
     /** @type {GameEvent[]} */
-    this.events = [];
+    this.events = []; // 這一局的完整紀錄，取走之後也留著
+    this.drained = 0;
     this.seq = 0;
     /** @type {HandResult|null} */
     this.result = null;
@@ -120,7 +121,8 @@ export class HandEngine {
     this.events.push(event);
   }
 
-  drainEvents() { const out = this.events; this.events = []; return out; }
+  /** 上次取走之後的新事件 */
+  drainEvents() { const out = this.events.slice(this.drained); this.drained = this.events.length; return out; }
 
   // ---------------------------------------------------------------- 開局與摸牌
 
