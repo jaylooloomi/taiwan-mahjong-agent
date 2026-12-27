@@ -2,10 +2,12 @@
 // 所以場面追蹤（roundData）、危險度（analysisTilesRisk）、推薦（simpleBestDiscardTile、getBestDefenceTile、CalculateMeld）都是它原本的函式。
 //
 //	mahjong-helper-mjai            讀標準輸入的 mjai，回答 request_action
+//	mahjong-helper-mjai --rules push=0.3,race=1   換掉補的規則（見 benchRules；不加就是原本的固定規則）
 //	mahjong-helper-mjai --cli ...  原本的命令列
 //
 // 它只列出推薦、沒有替玩家決定的事（有人可能聽牌時要攻要守、要不要立直、要不要吃碰、槓、九種九牌），
-// 用固定規則補，回答帶 fill。規則寫在 scripts/riichi-lab/bench/notes/mahjong-helper.md。
+// 用固定規則補，回答帶 fill。規則寫在 scripts/riichi-lab/bench/notes/mahjong-helper.md；
+// --rules 的規則寫在同一個資料夾的 mahjong-helper-v2.md。
 package main
 
 import (
@@ -13,8 +15,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
+	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/EndlessCheng/mahjong-helper/util"
@@ -24,6 +28,84 @@ import (
 
 // 它在畫面上顯示安牌的門檻：某家聽牌率超過 50%（cli.go 的 minShownTenpaiRate4，是函式內的常數，拿不到所以重寫一次）
 const benchDangerRate = 50.0
+
+// benchRules 是可以換的「補的規則」。全部是 0 就是原本的規則；推薦切哪張、哪張最安全、怎麼吃碰，都還是原版算的。
+type benchRules struct {
+	push   float64 // 有人危險、一向聽：好處（走到聽牌的機率 × 局收支）× push 抵得過多冒的險，就照進攻推薦切
+	push2  float64 // 同上，二向聽
+	fold   float64 // 有人危險、已經聽牌：（局收支 + 1500）× fold 抵不過多冒的險，就改切防守推薦
+	meld   float64 // 有人危險、叫完一向聽：用同樣的算法決定可不可以叫（還要通過平常的吃碰規則）
+	margin float64 // 向聽前進的吃碰：局收支大於 −margin 就叫（原本是大於 0）
+	race   float64 // 向聽前進的吃碰：叫完的「走到聽牌的機率 ×（局收支 + 1500）」大於不叫的 race 倍就叫；取代 margin
+	kan    float64 // 1：立直後暗槓；沒人危險、向聽不變時暗槓、加槓
+	dama   float64 // 它提示默聽也夠大，而且默聽點數有這麼多，就不立直
+}
+
+var benchOpt benchRules
+
+func parseBenchRules(text string) (o benchRules, err error) {
+	at := map[string]*float64{"push": &o.push, "push2": &o.push2, "fold": &o.fold, "meld": &o.meld, "margin": &o.margin, "race": &o.race, "kan": &o.kan, "dama": &o.dama}
+	for _, kv := range strings.Split(text, ",") {
+		pair := strings.SplitN(kv, "=", 2)
+		if len(pair) != 2 || at[pair[0]] == nil {
+			return o, fmt.Errorf("不認得的規則：%s", kv)
+		}
+		v, er := strconv.ParseFloat(pair[1], 64)
+		if er != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+			return o, fmt.Errorf("規則的數字不對：%s", kv)
+		}
+		*at[pair[0]] = v
+	}
+	return o, nil
+}
+
+// 放槍一次大約賠多少，用來把危險度（%）換成點數
+const benchDealInCost = 6000.0
+
+// 走到聽牌的機率：每巡摸到進張的機率照順序走完剩下的向聽。
+// 進張數、下一步的進張數都是原版算的；副露的手還可以吃碰，進張算 1.6 倍。
+func benchReach(r13 *util.Hand13AnalysisResult, pi *model.PlayerInfo) float64 {
+	left := float64(util.CountOfTiles34(pi.LeftTiles34))
+	if r13.Shanten <= 0 || left <= 0 {
+		return 1
+	}
+	speed := 1.0
+	if r13.IsNaki {
+		speed = 1.6
+	}
+	at := make([]float64, r13.Shanten+1) // at[k]：還差 k 步的機率
+	at[r13.Shanten] = 1
+	for turn := pi.LeftDrawTilesCount / 4; turn > 0; turn-- {
+		for k := 1; k <= r13.Shanten; k++ {
+			waits := r13.AvgNextShantenWaitsCount
+			if k == r13.Shanten {
+				waits = float64(r13.Waits.AllCount())
+			}
+			move := at[k] * math.Min(1, speed*waits/left)
+			at[k] -= move
+			at[k-1] += move
+		}
+	}
+	return at[0]
+}
+
+// 和牌的好處：局收支把沒和到的損失（1500）加回來，再乘走到聽牌的機率。
+// 門清三向聽以上原版不往下算局收支（是 0），用一般立直手的 3500 代替；副露的不知道有沒有役，當成沒有好處。
+func benchWorth(r13 *util.Hand13AnalysisResult, pi *model.PlayerInfo) float64 {
+	gain := r13.MixedRoundPoint + 1500
+	if r13.Shanten >= 3 {
+		gain = 3500
+		if r13.IsNaki {
+			gain = 0
+		}
+	}
+	return benchReach(r13, pi) * gain
+}
+
+// 多冒的險（危險度差幾個百分點）換成點數，抵不抵得過
+func benchBrave(k, gain, risk, safest float64) bool {
+	return k*math.Max(0, gain) >= (risk-safest)/100*benchDealInCost
+}
 
 type benchAction struct {
 	Type       string        `json:"type"`
@@ -305,6 +387,9 @@ func (t *benchTable) decide(can []benchAction) (r *benchReply, err error) {
 			}
 			return t.answer(win, []string{"和牌：不在它列出的進張"}, nil), nil
 		}
+		if kan := benchFind(can, "ankan"); kan != nil && benchOpt.kan > 0 { // 介面只列待牌不變的
+			return t.answer(kan, []string{"槓：立直後暗槓"}, nil), nil
+		}
 		if cut := benchFind(can, "dahai"); cut != nil {
 			return t.answer(cut, []string{"不槓"}, nil), nil
 		}
@@ -349,18 +434,33 @@ func (t *benchTable) turn(can []benchAction) (*benchReply, error) {
 	danger := benchDanger(risks)
 	defence := risks.mixedRiskTable().getBestDefenceTile(pi.HandTiles34)
 	info := &benchInfo{Attack: benchName(attack), Defence: benchName(defence), Danger: danger, Shanten: shanten}
+	if benchOpt.kan > 0 && !danger {
+		if kan := benchKan(can, pi, shanten); kan != nil {
+			return t.answer(kan, []string{"槓：沒人危險、向聽不變"}, info), nil
+		}
+	}
 
 	tile := attack
 	if danger && defence >= 0 && shanten >= 1 {
-		tile = defence
-		if defence != attack {
-			fill = append(fill, "攻守：沒聽牌選防守推薦")
+		if defence != attack && benchPush(pi, shanten, attack, defence, risks.mixedRiskTable()) {
+			fill = append(fill, "攻守：沒聽牌選進攻推薦（值得冒險）")
+		} else {
+			tile = defence
+			if defence != attack {
+				fill = append(fill, "攻守：沒聽牌選防守推薦")
+			}
 		}
 	} else if danger && defence >= 0 && defence != attack {
-		fill = append(fill, "攻守：聽牌選進攻推薦")
+		if benchFold(pi, attack, defence, risks.mixedRiskTable()) {
+			tile = defence
+			fill = append(fill, "攻守：聽牌選防守推薦（不值得冒險）")
+		} else {
+			fill = append(fill, "攻守：聽牌選進攻推薦")
+		}
 	}
 
-	if reach := benchFind(can, "reach"); reach != nil && shanten == 0 {
+	folded := tile != attack // 聽牌也退守：不立直（不加規則時，聽牌一定切進攻推薦）
+	if reach := benchFind(can, "reach"); reach != nil && shanten == 0 && !folded {
 		// 這張是第一列；看那一列的立直點數
 		_, results, _ := util.CalculateShantenWithImproves14(pi)
 		first := results[0]
@@ -369,9 +469,13 @@ func (t *benchTable) turn(can []benchAction) (*benchReply, error) {
 			reach.Candidates[i].Type = "dahai"
 		}
 		if first.DiscardTile == tile && first.Result13.RiichiPoint > 0 && benchCut(reach.Candidates, tile) != nil {
-			t.plan = tile
 			r13 := first.Result13
-			if r13.FuritenRate == 0 && r13.DamaPoint >= 5200 && r13.DamaWaits.AllCount() == r13.Waits.AllCount() {
+			enough := r13.FuritenRate == 0 && r13.DamaPoint >= 5200 && r13.DamaWaits.AllCount() == r13.Waits.AllCount()
+			if enough && benchOpt.dama > 0 && r13.DamaPoint >= benchOpt.dama {
+				return t.answer(benchCut(can, tile), append(fill, "不立直：它提示默聽也夠大"), info), nil
+			}
+			t.plan = tile
+			if enough {
 				fill = append(fill, "立直：它提示默聽也夠大")
 			} else {
 				fill = append(fill, "立直")
@@ -385,6 +489,61 @@ func (t *benchTable) turn(can []benchAction) (*benchReply, error) {
 		return nil, fmt.Errorf("推薦的 %s 不能切", benchName(tile))
 	}
 	return t.answer(cut, fill, info), nil
+}
+
+// 進攻推薦那一列；推薦退向聽時不在裡面
+func benchRow(pi *model.PlayerInfo, tile int) *util.Hand13AnalysisResult {
+	_, results, _ := util.CalculateShantenWithImproves14(pi)
+	for _, r := range results {
+		if r.DiscardTile == tile {
+			return r.Result13
+		}
+	}
+	return nil
+}
+
+func benchPush(pi *model.PlayerInfo, shanten, attack, defence int, risk riskTable) bool {
+	k := 0.0
+	if shanten == 1 {
+		k = benchOpt.push
+	} else if shanten == 2 {
+		k = benchOpt.push2
+	}
+	if k == 0 {
+		return false
+	}
+	r13 := benchRow(pi, attack)
+	return r13 != nil && r13.MixedRoundPoint > 0 && benchBrave(k, benchReach(r13, pi)*r13.MixedRoundPoint, risk[attack], risk[defence])
+}
+
+func benchFold(pi *model.PlayerInfo, attack, defence int, risk riskTable) bool {
+	if benchOpt.fold == 0 {
+		return false
+	}
+	r13 := benchRow(pi, attack)
+	return r13 != nil && !benchBrave(benchOpt.fold, r13.MixedRoundPoint+1500, risk[attack], risk[defence])
+}
+
+// 沒人危險時的暗槓、加槓：拿掉那些牌，向聽不能變差（原版沒有槓的分析，只用它的向聽數）
+func benchKan(can []benchAction, pi *model.PlayerInfo, shanten int) *benchAction {
+	for i := range can {
+		a := &can[i]
+		if a.Type != "ankan" && a.Type != "kakan" {
+			continue
+		}
+		hand := append([]int{}, pi.HandTiles34...)
+		if a.Type == "ankan" {
+			tile, _ := benchTile(a.Consumed[0])
+			hand[tile] -= 4
+		} else {
+			tile, _ := benchTile(a.Pai)
+			hand[tile]--
+		}
+		if util.CalculateShanten(hand) <= shanten {
+			return a
+		}
+	}
+	return nil
 }
 
 // 別家打牌後
@@ -416,7 +575,8 @@ func (t *benchTable) claim(can []benchAction) (*benchReply, error) {
 	}
 	tile, red := benchTile(pai)
 	shanten, results, _ := util.CalculateMeld(pi, tile, red, allowChi)
-	danger := benchDanger(t.analysisTilesRisk())
+	risks := t.analysisTilesRisk()
+	danger := benchDanger(risks)
 	info := &benchInfo{Shanten: now.Shanten, Danger: danger}
 	if len(results) == 0 {
 		return t.answer(pass, append(fill, "不吃碰：叫了沒有能切的牌"), info), nil
@@ -427,11 +587,20 @@ func (t *benchTable) claim(can []benchAction) (*benchReply, error) {
 
 	why := ""
 	switch {
-	case danger && shanten >= 1:
+	case danger && shanten >= 1 && !t.brave(pi, best, shanten, risks):
 		why = "不吃碰：有人可能聽牌、叫了也沒聽"
 	case shanten < now.Shanten:
 		if shanten == 0 && best.LeftDrawTilesCount > 0 && best.LeftDrawTilesCount <= 16 {
 			why = "吃碰：它提示考慮型聽"
+		} else if benchOpt.race > 0 {
+			// 叫完的副露還沒寫進 pi，但算進張只看剩餘的牌，不受影響
+			if benchWorth(best.Result13, pi) > benchOpt.race*benchWorth(now, pi) {
+				why = "吃碰：叫了比較快又夠大"
+			} else {
+				why = "不吃碰：叫了沒有比較划算"
+			}
+		} else if benchOpt.margin > 0 && best.Result13.MixedRoundPoint <= 0 && best.Result13.MixedRoundPoint > -benchOpt.margin && shanten <= 2 {
+			why = "吃碰：向聽前進、局收支虧得不多"
 		} else if best.Result13.MixedRoundPoint > 0 {
 			why = "吃碰：向聽前進、局收支是正的"
 		} else {
@@ -465,6 +634,20 @@ func (t *benchTable) claim(can []benchAction) (*benchReply, error) {
 	}
 	// 介面沒有給這種吃法
 	return nil, fmt.Errorf("推薦的吃碰 %s 不能叫", info.Call)
+}
+
+// 有人危險時，叫完還是一向聽，值不值得
+func (t *benchTable) brave(pi *model.PlayerInfo, best *util.Hand14AnalysisResult, shanten int, risks riskInfoList) bool {
+	if benchOpt.meld == 0 || shanten != 1 {
+		return false
+	}
+	risk := risks.mixedRiskTable()
+	defence := risk.getBestDefenceTile(pi.HandTiles34)
+	if defence < 0 {
+		return true
+	}
+	r13 := best.Result13
+	return benchBrave(benchOpt.meld, benchReach(r13, pi)*r13.MixedRoundPoint, risk[best.DiscardTile], risk[defence])
 }
 
 func benchServe() {
@@ -518,6 +701,18 @@ func main() {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 		upstreamMain()
 		return
+	}
+	if len(os.Args) > 1 {
+		var err error
+		if len(os.Args) != 3 || os.Args[1] != "--rules" {
+			err = fmt.Errorf("參數只有 --rules 名稱=數字,…")
+		} else {
+			benchOpt, err = parseBenchRules(os.Args[2])
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	benchServe()
 }
