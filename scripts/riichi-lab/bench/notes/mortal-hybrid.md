@@ -39,6 +39,7 @@
 
 - 4 核心、Node 22。Mortal 對 `majiang`、對 `basic` 各重打 10 副牌山，和以前存的 `mortal-*-smoke.jsonl` 逐欄相同。
 - majiang-ai 一半以上的時間在重算向聽數，`fast-majiang.js` 把算過的記住：同 10 副牌山所花的 CPU 時間從 768 秒降到 322 秒，成績逐欄相同。所有參賽者都用同一套。
+- `npm test`：1,798 項，過 1,743、跳過 54、沒過 1。沒過的是 `test/sites/accounts.test.js` 的「換帳號時只關那個帳號的視窗」：它比 Windows 路徑，在 Linux 上沒改過的 `main`（b654bf3）也一樣沒過，和這次的改動無關。
 
 ## 重跑
 
