@@ -17,7 +17,7 @@ const skip = existsSync(BIN) ? false : '沒有安裝 mahjong-helper';
 function ask(lines, rules = '') {
   const r = spawnSync(BIN, rules ? ['--rules', rules] : [], { input: lines.map((e) => `${JSON.stringify(e)}\n`).join(''), encoding: 'utf8', maxBuffer: 1 << 26 });
   assert.equal(r.status, 0, r.stderr);
-  return r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l, (k, v) => (k === 'point' ? Number(v.toFixed(6)) : v))); // 原版加總的順序是隨機的，局收支最後一位小數會變
 }
 /** '123m55pr1sEE' → 牌名 */
 const tiles = (s) => [...s.matchAll(/([1-9r]+)([mps])|([ESWNPFC])/g)].flatMap(([, d, k, h]) => (h ? [h] : [...d.matchAll(/([1-9])(r?)/g)].map(([, n, r]) => `${n}${k}${r}`)));
