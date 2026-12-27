@@ -1,6 +1,6 @@
 # 日麻電腦打法
 
-程式在 `src/ai/riichi/`，沙盒和無畫面模擬預設都用 `standard`。強度與所有實驗（含失敗的）見 [bot-research.md](bot-research.md) 的「日本麻將」。
+程式在 `src/ai/riichi/`，沙盒和無畫面模擬預設都用 `standard`。強度與所有實驗（含失敗的）見 [bot-research.md](bot-research.md) 的「日本麻將」。和開源策略一起排名的總表見 [riichi-ranking.md](riichi-ranking.md)。
 
 ## 怎麼決定
 
