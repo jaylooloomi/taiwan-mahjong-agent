@@ -152,7 +152,7 @@ export class RiichiTable {
       const picks = await Promise.all(asks.map(async (req) => {
         const obs = match.observe(req.seat);
         if (req.seat === ME) return { seat: ME, act: await this.mine(id, obs, req) };
-        return { seat: req.seat, act: this.bots[req.seat].decide(obs, req) };
+        return { seat: req.seat, act: await this.bots[req.seat].decide(obs, req, match) };
       }));
       this.check(id);
       const quiet = picks.every((p) => p.act.type === 'pass');
@@ -211,7 +211,7 @@ export class RiichiTable {
 
   /** 這一步輪到你：自動的先處理，其餘等你按 @private @param {number} id @param {any} obs @param {any} req */
   async mine(id, obs, req) {
-    if (this.options.autoPlay) { if (req.kind === 'turn') await this.sleep(id, PACE.think); return this.bots[ME].decide(obs, req); }
+    if (this.options.autoPlay) { if (req.kind === 'turn') await this.sleep(id, PACE.think); return this.bots[ME].decide(obs, req, this.match); }
     const auto = this.automatic(obs, req);
     if (auto) { if (req.kind === 'turn') await this.sleep(id, PACE.own); return auto; }
     this.begin(req);
@@ -328,8 +328,10 @@ export class RiichiTable {
     Object.assign(this.options, patch);
     const ask = this.ask;
     if (ask && this.answer && this.match) {
-      const obs = this.match.observe(ME), act = this.options.autoPlay ? this.bots[ME].decide(obs, ask.req) : this.automatic(obs, ask.req);
-      if (act) this.send(act);
+      const obs = this.match.observe(ME), act = this.options.autoPlay ? this.bots[ME].decide(obs, ask.req, this.match) : this.automatic(obs, ask.req);
+      // 模型打法要等它算完：先把這一題收走，免得算到一半你又自己打了
+      if (act?.then) { const done = this.answer; this.answer = null; act.then(done, this.onError); }
+      else if (act) this.send(act);
     }
     if (this.options.autoPlay) this.next();
     this.onChange();
@@ -350,11 +352,16 @@ export class RiichiTable {
     return { waits: list.map((kind) => ({ kind, left: left[kind] })), furiten: p.passedForever || (tile === null && p.passed) || list.some((k) => river.has(k)) };
   }
 
-  /** 輪到你時，替你打的那個電腦會怎麼做；只給它看你看得到的（開著看四家手牌也一樣） @returns {import('../../ai/riichi/bots.js').Advice|null} */
+  /** 輪到你時，替你打的那個電腦會怎麼做；只給它看你看得到的（開著看四家手牌也一樣） @returns {import('../../ai/riichi/bots.js').Advice|{model:true, action:any, choices:any[]}|null} */
   advice() {
     const { ask, match } = this;
     if (!this.options.advice || !ask || !this.answer || !match) return null;
-    if (ask.advice === undefined) ask.advice = this.bots[ME].advise?.(match.observe(ME), ask.req) ?? null;
+    if (ask.advice === undefined) {
+      const bot = this.bots[ME];
+      ask.advice = bot.advise?.(match.observe(ME), ask.req) ?? null;
+      // 模型打法：算完再補上，先顯示空的
+      if (bot.suggest) bot.suggest(ask.req, match).then((/** @type {any} */ a) => { ask.advice = a; this.onChange(); }, this.onError);
+    }
     return ask.advice;
   }
 

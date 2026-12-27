@@ -25,8 +25,9 @@ test('登入資料、帳號清單、實戰紀錄都不在 repo 裡', () => {
   for (const f of ['accounts.json', 'a/browser-7/Default/x', 'x/Cookies', 'x/Login Data', '.env', 'output/live.log', 'a.ndjson']) assert.match(f, NAMES);
 });
 
+// ThirdPartyNotices.txt 是微軟附的授權全文，裡面本來就有各套件作者公開的 email
 test('檔案裡沒有 email、金鑰、個人資料夾', () => {
-  const bad = files.filter((f) => /\.(js|mjs|json|md|html|css|ps1|txt|svg|ya?ml)$/.test(f) && f !== 'test/repo/private.test.js').flatMap((f) => {
+  const bad = files.filter((f) => /\.(js|mjs|json|md|html|css|ps1|txt|svg|ya?ml)$/.test(f) && f !== 'test/repo/private.test.js' && f !== 'vendor/onnxruntime-web/ThirdPartyNotices.txt').flatMap((f) => {
     let text = '';
     try { text = readFileSync(root + f, 'utf8'); } catch { return []; }
     return SECRETS.filter(([, re]) => re.test(text)).map(([what]) => `${f}：${what}`);

@@ -2,7 +2,7 @@ name: 發布介紹網站
 on:
   push:
     branches: [main]
-    paths: [site/**, scripts/site.js, index.html, riichi.html, .github/workflows/site.yml]
+    paths: [site/**, scripts/site.js, index.html, riichi.html, models/**, vendor/**, .github/workflows/site.yml]
   workflow_dispatch:
 permissions:
   contents: read
