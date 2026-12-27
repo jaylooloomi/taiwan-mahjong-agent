@@ -69,6 +69,8 @@ test('標準差一張聽牌時，會算進換牌變好的好處；其他打法�
   assert.deepEqual([cut('standard'), cut('standard', { swap: 0 })], ['2s', '8p']);
   assert.equal(createBot('aggressive').style.swap, 0);
   assert.equal(createBot('cautious').style.swap, 0);
+  // close 沒通過驗收，預設要維持關閉
+  for (const kind of ['standard', 'aggressive', 'cautious']) assert.equal(createBot(kind).style.close, 0);
 });
 
 test('早巡聽兩面就立直', () => {
