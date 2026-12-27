@@ -33,7 +33,7 @@ def play(weights, folder, walls):
     from libriichi.arena import OneVsThree
     torch.set_num_threads(os.cpu_count())
     brain, dqn = nets(weights)
-    cells = [0, 0]
+    cells = [0, 0, 0.0]
 
     def engine(name):
         e = MortalEngine(brain.eval(), dqn.eval(), is_oracle=False, version=4, device=torch.device('cpu'), enable_amp=True, enable_quick_eval=True, enable_rule_based_agari_guard=True, name=name)
@@ -42,7 +42,10 @@ def play(weights, folder, walls):
         def count(obs, *rest):
             cells[0] += len(obs)
             cells[1] += 1
-            return inner(obs, *rest)
+            begin = time.time()
+            out = inner(obs, *rest)
+            cells[2] += time.time() - begin
+            return out
         e.react_batch = count
         return e
 
@@ -52,7 +55,7 @@ def play(weights, folder, walls):
     arena.py_vs_py(challenger=engine('a'), champion=engine('b'), seed_start=(0, 0x7472_6169_6e), seed_count=int(walls))
     sec, games = time.time() - start, int(walls) * 4
     files = glob.glob(f'{folder}/*.json.gz')
-    return {'場數': games, '紀錄檔': len(files), '秒': round(sec, 1), '每小時場數': round(games / sec * 3600), '模型算了幾個局面': cells[0], '每批平均': round(cells[0] / cells[1], 1), '每場紀錄KB': round(sum(map(os.path.getsize, files)) / len(files) / 1024, 1)}
+    return {'場數': games, '紀錄檔': len(files), '秒': round(sec, 1), '每小時場數': round(games / sec * 3600), '模型算了幾個局面': cells[0], '其中模型佔的秒數': round(cells[2], 1), '每批平均': round(cells[0] / cells[1], 1), '每場紀錄KB': round(sum(map(os.path.getsize, files)) / len(files) / 1024, 1)}
 
 
 def read(folder):
