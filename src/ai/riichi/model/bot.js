@@ -6,6 +6,7 @@
  * 模型怎麼跑由外面給（瀏覽器和 Node 不一樣）：engine.run(obs, mask) 回傳 46 個分數。
  */
 import { Feed, kindOfPai, possibleActions, toAction } from '../../../core/riichi/mjai.js';
+import { payments } from '../../../core/riichi/scoring.js';
 import { createEncoder } from './encoder.js';
 
 /** @typedef {{run:(obs:Float32Array, mask:Uint8Array)=>Promise<ArrayLike<number>>}} Engine */
@@ -41,6 +42,22 @@ export function slotOf(a) {
 const isKong = (/** @type {any} */ a) => /kan$/.test(a.type);
 const kongSlot = (/** @type {any} */ a) => tileSlot(a.pai ?? a.consumed[0]);
 const first = (/** @type {Choice[]} */ list) => list.reduce((a, b) => (b.score > a.score ? b : a));
+
+/**
+ * 胡了也沒用：這是最後一局，胡下去就結束，而且自己還是第四名。這種時候寧可不胡，等更大的牌。
+ * 立直過的不算，因為裏寶牌要胡了才知道。 @param {any} hand @param {any} req @param {any} match
+ */
+export function pointlessWin(hand, req, match) {
+  const win = req.options.find((/** @type {any} */ o) => o.type === 'tsumo' || o.type === 'ron'), p = hand.players[req.seat], { rules } = match;
+  if (!win || p.ready.declared || p.seat === hand.dealer) return false; // 莊家胡了通常還有下一局
+  if (!(match.roundWind >= rules.rounds || (match.roundWind === rules.rounds - 1 && match.roundHand === 3))) return false;
+  const tsumo = win.type === 'tsumo', score = hand.scoreFor(p, tsumo ? p.drawn : req.tile, tsumo ? 'tsumo' : req.kind === 'robKong' ? 'robKong' : 'ron');
+  const after = match.points.map((/** @type {number} */ x, /** @type {number} */ s) => x + hand.liveDeltas()[s]);
+  for (const pay of payments({ base: score.base, winner: p.seat, loser: tsumo ? null : req.fromSeat, dealer: hand.dealer, honba: hand.honba })) { after[pay.from] -= pay.amount; after[p.seat] += pay.amount; }
+  after[p.seat] += hand.deposits * 1000;
+  if (rules.extraRound && match.roundWind <= rules.rounds && Math.max(...after) < rules.targetPoints) return false; // 還會延長
+  return after.every((x, s) => s === p.seat || x > after[p.seat] || (x === after[p.seat] && (s - match.initialDealer + 4) % 4 < (p.seat - match.initialDealer + 4) % 4));
+}
 
 export class ModelBot {
   /** @param {Engine} engine */
@@ -89,6 +106,7 @@ export class ModelBot {
     const actions = possibleActions(hand, req);
     this.last = await this.rate(actions);
     let { action } = first(this.last);
+    if (action.type === 'hora' && pointlessWin(hand, req, match)) action = first(this.last.filter((c) => c.action.type !== 'hora')).action;
     if (isKong(action)) action = await this.whichKong(actions, action);
     const riichi = action.type === 'reach';
     if (riichi) {

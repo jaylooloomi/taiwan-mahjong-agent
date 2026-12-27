@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { loadEngine } from '../../../scripts/riichi-lab/bench/model-engine.js';
 import { OURS } from '../../../scripts/riichi-lab/crosscheck.js';
 import { createBot } from '../../../src/ai/riichi/bots.js';
-import { ModelBot, oneAtATime, orderEvents, slotOf } from '../../../src/ai/riichi/model/bot.js';
+import { ModelBot, oneAtATime, orderEvents, pointlessWin, slotOf } from '../../../src/ai/riichi/model/bot.js';
 import { Match } from '../../../src/core/riichi/match.js';
 import { buildWall } from '../../../src/core/riichi/wall.js';
 import { RiichiTable } from '../../../src/runtime/riichi/table.js';
@@ -70,4 +70,16 @@ test('沙盒：四家都是模型打法也走得動；等你決定時打開代�
   assert.equal(table.discard([...ask.selectable][0]), false);
   await until(() => (table.match?.handNumber ?? 0) >= 3);
   table.stop();
+});
+
+test('最後一局胡了還是第四名：不胡；能前進、立直過、還會延長，都照胡', () => {
+  const hand = { dealer: 3, honba: 0, deposits: 0, players: [0, 1, 2, 3].map((seat) => ({ seat, ready: { declared: false } })), liveDeltas: () => [0, 0, 0, 0], scoreFor: () => ({ base: 500 }) };
+  const req = { seat: 0, kind: 'claim', fromSeat: 1, tile: 0, options: [{ type: 'ron' }, { type: 'pass' }] };
+  const match = (/** @type {number[]} */ points, o = {}) => ({ rules: OURS, roundWind: 1, roundHand: 3, initialDealer: 0, points, ...o });
+  assert.equal(pointlessWin(hand, req, match([5000, 40000, 30000, 25000])), true);
+  assert.equal(pointlessWin(hand, req, match([24000, 40000, 11000, 25000])), false);
+  assert.equal(pointlessWin(hand, req, match([5000, 40000, 30000, 25000], { roundHand: 2 })), false);
+  assert.equal(pointlessWin(hand, req, match([18000, 29000, 28000, 25000])), false);
+  hand.players[0].ready.declared = true;
+  assert.equal(pointlessWin(hand, req, match([5000, 40000, 30000, 25000])), false);
 });

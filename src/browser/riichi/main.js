@@ -17,7 +17,7 @@ function load() { try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') ?
 const saved = load(), params = new URLSearchParams(location.search);
 const settings = { speed: 1, timer: true, rounds: 2, sound: true, opponent: 'standard', helper: 'standard', advice: false, ...saved };
 /** 選單：規則型的幾種，和模型版 */
-const MODEL = 'model', KINDS = /** @type {Record<string, string>} */ ({ ...BOT_STYLE_NAMES, [MODEL]: '模型版（Mortal-S42）' });
+const MODEL = 'model', KINDS = /** @type {Record<string, string>} */ ({ ...BOT_STYLE_NAMES, [MODEL]: '模型版' });
 if (!Object.hasOwn(KINDS, settings.opponent)) settings.opponent = 'standard';
 if (!Object.hasOwn(KINDS, settings.helper)) settings.helper = 'standard';
 function save() { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* 存不了就算了 */ } }

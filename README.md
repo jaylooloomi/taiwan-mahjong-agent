@@ -104,7 +104,7 @@ node scripts/live.js --site godcome --stop
 
 雙擊 `index.html` 就能打台灣十六張，雙擊 `riichi.html` 就能打四人日本麻將，不用安裝、不用連網。日麻可以選對手打法，也可以打開打牌建議。
 
-日麻的打法有兩種，對手和「替我打／給建議」可以分開選：**規則型**是我們自己寫的，預設用這種；**模型版**是第三方訓練的類神經網路 [Mortal-S42](https://huggingface.co/haor/Mortal-S42)（Apache-2.0），比較強，但只給分數、不說理由。模型檔約 60 MB，雙擊網頁檔讀不到，要用 `node scripts/open.js 日麻沙盒` 開；讀不到時會提示並改用規則型。
+日麻的打法有兩種，對手和「代打、建議用」可以分開選：**規則型**是我們自己寫的，預設用這種；**模型版**是第三方訓練的類神經網路 [Mortal-S42](https://huggingface.co/haor/Mortal-S42)（Apache-2.0），比較強，但只給分數、不說理由。模型檔約 60 MB，雙擊網頁檔讀不到，要用 `node scripts/open.js 日麻沙盒` 開；讀不到時會提示並改用規則型。
 
 | | |
 |---|---|
