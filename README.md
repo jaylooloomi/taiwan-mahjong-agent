@@ -127,6 +127,7 @@ node scripts/live.js --site godcome --stop
 | 選單、帳號、所有選項 | [docs/screen-assist.md](docs/screen-assist.md) |
 | 沙盒怎麼玩、API、模擬指令 | [docs/sandbox.md](docs/sandbox.md)、[日麻沙盒](docs/riichi-sandbox.md) |
 | 打法成績與比較 | [docs/strength.md](docs/strength.md) |
+| 日麻打法排名與數據 | [docs/riichi-ranking.md](docs/riichi-ranking.md) |
 | 每一次打法實驗 | [docs/bot-research.md](docs/bot-research.md) |
 | 架構與加新網站 | [docs/refactor.md](docs/refactor.md) |
 | 台灣十六張規則 | [docs/rules.md](docs/rules.md) |
