@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Rng } from '../../../src/core/rng.js';
 import { BOT_KINDS, createBot } from '../../../src/ai/riichi/bots.js';
 import { ExternalBot } from './external.js';
+import { HybridBot } from './teacher/hybrid.js';
 import { MixBot } from './teacher/mix.js';
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,8 @@ export function entrant(name) {
   if (own && BOT_KINDS.includes(own[1])) return { name, kind: 'own', bot: own[1], style: Object.fromEntries(own[2].split(',').map((x) => { const [k, v] = x.split('='); return [k, JSON.parse(v)]; })) };
   // mix:near+call = standard 打，這幾類局面換 mortal 決定（見 teacher/mix.js）
   if (name.startsWith('mix:')) return { ...entrant('mortal'), name, mix: name.slice(4).split('+').filter(Boolean) };
+  // hybrid = mortal 打牌，要不要立直由 standard 決定（見 teacher/hybrid.js）；hybrid:own:basic = 換成別的老師，測試用
+  if (name === 'hybrid' || name.startsWith('hybrid:')) return { ...entrant(name.slice(7) || 'mortal'), name, hybrid: true };
   // mahjong-helper:push=0.3,race=1 = 換掉轉接補的規則（調參數用，見 notes/mahjong-helper-v2.md）
   if (name.startsWith('mahjong-helper:')) return { ...entrant('mahjong-helper'), name, args: ['--rules', name.slice('mahjong-helper:'.length)] };
   let info;
@@ -45,5 +48,6 @@ export function createAgent(e, { onFault = null } = {}) {
     name: e.name, command: fill(e.command), args: (e.args ?? []).map(fill), cwd: e.cwd ? fill(e.cwd) : undefined, env: Object.fromEntries(Object.entries(e.env ?? {}).map(([k, v]) => [k, fill(v)])),
     timeout: e.timeout, firstTimeout: e.firstTimeout, onFault,
   });
+  if (e.hybrid) return new HybridBot(bot);
   return e.mix ? new MixBot(bot, e.mix) : bot;
 }

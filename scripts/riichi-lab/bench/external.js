@@ -62,8 +62,17 @@ export class ExternalBot {
     this.faults[kind]++;
     this.onFault?.({ kind, detail, seat: req.seat, seed: hand.seed, request: possibleActions(hand, req), log: this.log.slice() });
     // 程序的狀態已經不能信任：重開一個，把這一場到目前為止的事件重放一次
-    if (kind === 'crash' || kind === 'timeout') { this.pipe.restart(); this.fresh = true; if (this.log.length) this.pipe.write(this.log.map((e) => `${JSON.stringify(e)}\n`).join('')); }
+    if (kind === 'crash' || kind === 'timeout') { this.pipe.restart(); this.fresh = true; this.replay(); }
     return null;
+  }
+
+  /** 把這一場的事件從 start_game 重放一次；收到 start_game 就要全部重設，所以不用重開程序 */
+  replay() { if (this.log.length) this.pipe.write(this.log.map((e) => `${JSON.stringify(e)}\n`).join('')); }
+
+  /** 上一次 decide() 選了立直，但呼叫的人決定不立直：程序已經收到自己的 reach，拿掉它再重放（見 teacher/hybrid.js） */
+  takeBackReach() {
+    if (this.log.at(-1)?.type !== 'reach' || !this.feed.reached) throw new Error('沒有可以收回的立直');
+    this.log.pop(); this.feed.reached = false; this.replay();
   }
 
   /** 問一次，等到對應的回答 @returns {any|null} */
