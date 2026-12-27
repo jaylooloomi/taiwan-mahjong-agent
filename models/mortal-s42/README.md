@@ -6,7 +6,7 @@
 |---|---|
 | 作者 | haor（Hugging Face） |
 | 版本 | [`524981f`](https://huggingface.co/haor/Mortal-S42/tree/524981f21a929e3c3b269f65af79b84163bd02ca) 的 `weights/s42-inference.pth` |
-| 授權 | 權重是 Apache-2.0（原作者的 [NOTICE](https://huggingface.co/haor/Mortal-S42/blob/524981f21a929e3c3b269f65af79b84163bd02ca/NOTICE)），全文在 [LICENSE](LICENSE) |
+| 授權 | 權重是 Apache-2.0（原作者的 [NOTICE](https://huggingface.co/haor/Mortal-S42/blob/524981f21a929e3c3b269f65af79b84163bd02ca/NOTICE)），全文在 [LICENSE](LICENSE)；原作者的聲明附在 [NOTICE](NOTICE)，裡面提到的 AGPL 程式這裡沒有放 |
 | 我們改了什麼 | 只轉換格式：用 `scripts/riichi-lab/export-model.py` 把權重轉成 `model.onnx`，數值沒有改 |
 | `model.onnx` 的 sha256 | `fb12fde86c0769d47380f0313bb4494570d3c36000d3ce85eed6686a0312dfc7` |
 
