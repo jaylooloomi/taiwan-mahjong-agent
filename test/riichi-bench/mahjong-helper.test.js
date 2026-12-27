@@ -14,10 +14,10 @@ const BIN = join(EXT, 'mahjong-helper', `mahjong-helper-mjai${process.platform =
 const skip = existsSync(BIN) ? false : '沒有安裝 mahjong-helper';
 
 /** 整串事件交給一個新的程序，回傳每個 request_action 的回答 */
-function ask(lines) {
-  const r = spawnSync(BIN, [], { input: lines.map((e) => `${JSON.stringify(e)}\n`).join(''), encoding: 'utf8', maxBuffer: 1 << 26 });
+function ask(lines, rules = '') {
+  const r = spawnSync(BIN, rules ? ['--rules', rules] : [], { input: lines.map((e) => `${JSON.stringify(e)}\n`).join(''), encoding: 'utf8', maxBuffer: 1 << 26 });
   assert.equal(r.status, 0, r.stderr);
-  return r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l, (k, v) => (k === 'point' ? Number(v.toFixed(6)) : v))); // 原版加總的順序是隨機的，局收支最後一位小數會變
 }
 /** '123m55pr1sEE' → 牌名 */
 const tiles = (s) => [...s.matchAll(/([1-9r]+)([mps])|([ESWNPFC])/g)].flatMap(([, d, k, h]) => (h ? [h] : [...d.matchAll(/([1-9])(r?)/g)].map(([, n, r]) => `${n}${k}${r}`)));
@@ -161,6 +161,73 @@ test('實際對打：碰槓立直和牌流局都走過，沒有出錯；看不�
   const a = ask(real), b = ask(fake);
   assert.equal(a.length, LIMIT); assert.ok(a.every((r) => r.type !== 'error'), JSON.stringify(a.find((r) => r.type === 'error')));
   assert.deepEqual(a, b);
+});
+
+/** 有人立直（宣言牌 safe），輪到自己：手牌 hand、摸 drawn */
+const threat = (hand, safe, drawn, more = []) => [...start(hand, { oya: 1 }), { type: 'tsumo', actor: 1, pai: '?' }, { type: 'reach', actor: 1 }, { type: 'dahai', actor: 1, pai: safe, tsumogiri: false }, { type: 'reach_accepted', actor: 1 }, ...others([2, 'N'], [3, 'N']), { type: 'tsumo', actor: 0, pai: drawn }, request([...cuts(hand, drawn), ...more])];
+const said = (r) => [r.type, r.pai, r.fill];
+
+test('補的規則可以換：寫錯就不啟動；全部是 0 等於原本的規則', { skip }, () => {
+  for (const args of [['--rules', 'nope=1'], ['--rules', 'push=x'], ['--rules', 'push=-1'], ['--rules'], ['push=1']]) assert.equal(spawnSync(BIN, args, { input: '' }).status, 2, args.join(' '));
+  const lines = threat('234m567p34s88sCC9p', '4p', 'E');
+  assert.deepEqual(ask(lines, 'push=0,push2=0,fold=0,meld=0,margin=0,race=0,kan=0,dama=0'), ask(lines));
+});
+
+test('push：一向聽的好牌照進攻推薦切；兩向聽要另外開', { skip }, () => {
+  const one = threat('34m567p34567s88sE', '5p', '6m'), two = threat('234m56p88s79sCCE9p', '5p', '6m');
+  const [old] = ask(one), [now] = ask(one, 'push=0.3');
+  assert.deepEqual([old.info.shanten, old.info.danger], [1, true]);
+  assert.deepEqual(said(old), ['dahai', old.info.defence, '攻守：沒聽牌選防守推薦']);
+  assert.deepEqual(said(now), ['dahai', old.info.attack, '攻守：沒聽牌選進攻推薦（值得冒險）']);
+  assert.deepEqual(said(ask(one, 'push=0.001')[0]), said(old), '好處抵不過冒的險就照樣守');
+  const [far] = ask(two);
+  assert.equal(far.info.shanten, 2);
+  assert.deepEqual(ask(two, 'push=100')[0], far);
+  assert.match(ask(two, 'push2=100')[0].fill, /值得冒險/);
+});
+
+test('fold：聽牌但不值得冒險就切防守推薦，也不立直', { skip }, () => {
+  const hand = '234m567p345s6788s', reach = { type: 'reach', actor: 0, candidates: [{ pai: '5m', tsumogiri: true }] }, lines = threat(hand, '2m', '5m', [reach]);
+  const [old] = ask(lines), [now] = ask(lines, 'fold=0.001');
+  assert.equal(old.type, 'reach');
+  assert.deepEqual(said(now), ['dahai', old.info.defence, '攻守：聽牌選防守推薦（不值得冒險）']);
+  assert.deepEqual(ask(lines, 'fold=100')[0], old);
+});
+
+test('margin、race：便宜但是快的吃碰也叫；門檻不到就不叫', { skip }, () => {
+  const hand = '23m567p468s22pCC9s', lines = [...start(hand, { dora_marker: 'E', oya: 3, kyoku: 4 }), { type: 'tsumo', actor: 3, pai: '?' }, { type: 'dahai', actor: 3, pai: 'C', tsumogiri: true }, request([{ type: 'pon', actor: 0, target: 3, pai: 'C', consumed: ['C', 'C'] }, NONE])];
+  const [old] = ask(lines);
+  assert.deepEqual([old.type, old.fill], ['none', '不吃碰：局收支不是正的']);
+  assert.ok(old.info.point < 0 && old.info.point > -750, String(old.info.point));
+  assert.deepEqual([ask(lines, 'margin=750')[0].type, ask(lines, 'margin=1')[0].type], ['pon', 'none']);
+  assert.deepEqual([ask(lines, 'race=0.1')[0].type, ask(lines, 'race=100')[0].type], ['pon', 'none']);
+});
+
+test('meld：有人危險時，叫完一向聽也可以叫', { skip }, () => {
+  const hand = '234m56p88s79sCCE9p', lines = [...start(hand, { dora_marker: 'F', oya: 1 }), { type: 'tsumo', actor: 1, pai: '?' }, { type: 'reach', actor: 1 }, { type: 'dahai', actor: 1, pai: 'E', tsumogiri: false }, { type: 'reach_accepted', actor: 1 }, ...others([2, '1m'], [3, 'C']), request([{ type: 'pon', actor: 0, target: 3, pai: 'C', consumed: ['C', 'C'] }, NONE])];
+  const [old] = ask(lines);
+  assert.deepEqual([old.info.shanten, old.info.danger, old.type, old.fill], [2, true, 'none', '不吃碰：有人可能聽牌、叫了也沒聽']);
+  assert.deepEqual([ask(lines, 'meld=0.3')[0].type, ask(lines, 'meld=0.3,race=100')[0].type], ['pon', 'none'], '還要通過平常的吃碰規則');
+});
+
+test('kan：沒人危險、向聽不變就暗槓；有人立直不槓；立直後介面給的暗槓照槓', { skip }, () => {
+  const kan = { type: 'ankan', actor: 0, consumed: ['1m', '1m', '1m', '1m'] }, hand = '111m234567p34s99s';
+  assert.deepEqual([ask(draw(hand, '1m', [kan]), 'kan=1')[0].type, ask(threat(hand, '9p', '1m', [kan]), 'kan=1')[0].type], ['ankan', 'dahai']);
+  // 拿掉四張會變慢的不槓：3 索是順子的一部分
+  const used = { ...kan, consumed: ['3s', '3s', '3s', '3s'] };
+  assert.notEqual(ask(draw('234m567p33345s9pE', '3s', [used]), 'kan=1')[0].type, 'ankan');
+  const reach = { type: 'reach', actor: 0, candidates: [{ pai: 'E', tsumogiri: true }] };
+  const after = [...draw(hand, 'E', [reach]), { type: 'reach', actor: 0 }, request([{ type: 'dahai', actor: 0, pai: 'E', tsumogiri: true }, { type: 'dahai', actor: 0, pai: '9s', tsumogiri: false }], 2), { type: 'dahai', actor: 0, pai: 'E', tsumogiri: true }, { type: 'reach_accepted', actor: 0 },
+    ...others([1, 'N'], [2, 'N'], [3, 'N']), { type: 'tsumo', actor: 0, pai: '1m' }, request([kan, { type: 'dahai', actor: 0, pai: '1m', tsumogiri: true }], 3)];
+  assert.deepEqual(['', 'kan=1'].map((r) => ask(after, r)[2]).map((r) => [r.type, r.fill]), [['dahai', '不槓'], ['ankan', '槓：立直後暗槓']]);
+});
+
+test('dama：它提示默聽也夠大、點數有到，就不立直', { skip }, () => {
+  const hand = '234m567m234p55p67p', reach = { type: 'reach', actor: 0, candidates: [{ pai: 'E', tsumogiri: true }] }, lines = draw(hand, 'E', [reach], { dora_marker: '4p' });
+  const [old] = ask(lines);
+  assert.deepEqual([old.type, old.fill], ['reach', '立直：它提示默聽也夠大']);
+  assert.deepEqual(said(ask(lines, 'dama=5200')[0]), ['dahai', 'E', '不立直：它提示默聽也夠大']);
+  assert.equal(ask(lines, 'dama=30000')[0].type, 'reach');
 });
 
 /** 把這一家看不到的牌互相對調 */
