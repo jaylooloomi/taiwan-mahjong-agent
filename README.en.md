@@ -102,7 +102,7 @@ Win rates are close. Against most of these bots the main difference is **dealing
 
 Double-click `index.html` to play Taiwanese 16-tile mahjong, or `riichi.html` for four-player Japanese riichi mahjong. No installation and no internet connection needed. The riichi table lets you choose how the opponents play and can suggest your next move.
 
-Riichi has two kinds of player ([model source and licences](models/mortal-s42/README.md)), and you can pick them separately for the opponents and for "代打、建議用 (auto-play and advice)". The **rule-based** ones are our own and are the default. The **model** is [Mortal-S42](https://huggingface.co/haor/Mortal-S42), a neural network trained by a third party (Apache-2.0). It is stronger, but it only gives scores, not reasons. Its files are about 60 MB and cannot be read when you double-click the page, so start it with `node scripts/open.js 日麻沙盒`. If it cannot be loaded, the page tells you and uses the rule-based player instead.
+Riichi has two kinds of player ([model source and licences](models/mortal-s42/README.md)), and you can pick them separately for the opponents and for "代打、建議用 (auto-play and advice)". The **rule-based** ones are written and tuned by us (we used Mortal's choices as a reference for where to improve, not its code or model) and are the default. The **model** is [Mortal-S42](https://huggingface.co/haor/Mortal-S42), a neural network trained by a third party (Apache-2.0). It is stronger, but it only gives scores, not reasons. Its files are about 60 MB and cannot be read when you double-click the page, so start it with `node scripts/open.js 日麻沙盒`. If it cannot be loaded, the page tells you and uses the rule-based player instead.
 
 | | |
 |---|---|

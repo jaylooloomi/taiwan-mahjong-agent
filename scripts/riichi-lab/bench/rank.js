@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { compare, faultsOf, summarize } from './stats.js';
 
-const BASE = { final: 'standard-B-final', prelim: 'standard-B-prelim', valid2: 'valid2-standard-B' };
+const BASE = { final: 'standard-B-final', prelim: 'standard-B-prelim', valid2: 'valid2-standard-B', valid3: 'valid3-standard-B' };
 // [名稱, 類型, 檔名（B 是對手）, 哪一批牌山]
 const LIST = [
   ['mortal', '外部模型', 'mortal-B-final', 'final'], ['近聽牌選牌換成 mortal', '拆解實驗', 'mix-near-B', 'final'],
@@ -17,6 +17,7 @@ const LIST = [
   ['akagi', '外部模型', 'akagi-B-prelim', 'prelim'], ['mahjong-helper', '外部規則', 'mahjong-helper-B-prelim', 'prelim'],
   ['`standard`（初選牌山）', '現在的打法', 'standard-B-prelim', 'prelim'], ['mortal（初選牌山）', '外部模型', 'mortal-B-prelim', 'prelim'],
   ['`standard`（驗收牌山）', '現在的打法', 'valid2-standard-B', 'valid2'], ['D（驗收牌山）', '自己的規則', 'valid2-d-B', 'valid2'],
+  ['`standard` 舊版（A 的驗收牌山）', '舊的打法', 'valid3-standard-B', 'valid3'], ['A＝現在的 `standard`（驗收牌山）', '現在的打法', 'valid3-a-B', 'valid3'],
 ];
 const file = (name, foe) => new URL(`data/${name.replace('B', foe)}.jsonl`, import.meta.url);
 const load = (url) => readFileSync(url, 'utf8').trim().split('\n').slice(1).map((l) => JSON.parse(l));
@@ -34,9 +35,9 @@ for (const foe of ['majiang', 'basic']) {
     (all[name] ??= {})[foe] = c?.每局輸贏 ?? [0, 0];
     rows.push([s.每局輸贏[0], set, `| ${name} | ${(mine.length * 4).toLocaleString('en')} | ${pm(s.每局輸贏)} | ${c ? pm(c.每局輸贏, 0, true) : '基準'} | ${put(s.胡牌[0], 1)} | ${c ? pm(c.胡牌, 1, true) : '—'} | ${put(s.自摸[0], 1)} | ${put(s.放槍[0], 1)} | ${c ? pm(c.放槍, 1, true) : '—'} | ${Math.round(s.平均打點[0]).toLocaleString('en')} | ${s.平均名次[0].toFixed(3)} | ${s.每次毫秒.toFixed(0)} | ${faultsOf(mine).badRate ? `${(faultsOf(mine).badRate * 100).toFixed(4)}%` : 0} |`]);
   }
-  for (const set of ['final', 'prelim', 'valid2']) {
+  for (const set of ['final', 'prelim', 'valid2', 'valid3']) {
     const part = rows.filter((r) => r[1] === set).sort((a, b) => b[0] - a[0]);
-    if (part.length) console.log(`\n### 對 ${foe} ×3（牌山種子 ${{ final: 'final', prelim: 'prelim', valid2: 'keep-valid2' }[set]}）\n\n| 方案 | 場數 | 每局輸贏 | 和 \`standard\` 差異 | 胡牌％ | 差異 | 自摸％ | 放槍％ | 差異 | 平均打點 | 平均名次 | 每次毫秒 | 出錯 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n${part.map((r) => r[2]).join('\n')}`);
+    if (part.length) console.log(`\n### 對 ${foe} ×3（牌山種子 ${{ final: 'final', prelim: 'prelim', valid2: 'keep-valid2', valid3: 'keep-valid3' }[set]}）\n\n| 方案 | 場數 | 每局輸贏 | 和 \`standard\` 差異 | 胡牌％ | 差異 | 自摸％ | 放槍％ | 差異 | 平均打點 | 平均名次 | 每次毫秒 | 出錯 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n${part.map((r) => r[2]).join('\n')}`);
   }
 }
 console.log('\n### 兩桌平均\n\n| 方案 | 類型 | 平均差 | 對 majiang | 對 basic |\n|---|---|---:|---:|---:|');
