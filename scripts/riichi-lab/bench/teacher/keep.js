@@ -1,9 +1,9 @@
 // @ts-check
 /**
- * 離聽牌還遠時，一張牌留著值多少（單位：幾張進張）。
+ * 離聽牌還遠時，一張牌留著值多少（單位：幾張進張）。實驗沒通過，打法沒有用它，只留給 fit.js 重跑。
  * 分數是拿 mortal 在同樣局面的選擇擬合出來的，見 docs/bot-research.md；工具是 scripts/riichi-lab/bench/teacher/。
  */
-/** @typedef {import('./table.js').Table} Table */
+/** @typedef {import('../../../../src/ai/riichi/table.js').Table} Table */
 
 export const KEEP_NAMES = Object.freeze(['三元牌', '場風自風', '客風', '字牌剩2', '字牌剩1以下', '役牌對子', '客風對子', '一九', '二八', '三七', '四五六', '數牌對子', '數牌三張', '隔壁1', '隔壁2', '寶牌', '赤牌', '寶牌旁', '同色張數', '三元x巡', '風x巡', '客風x巡', '一九x巡']);
 

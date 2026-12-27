@@ -7,6 +7,8 @@
 - 每個實驗（含失敗的）：[bot-research.md](bot-research.md) 的「日本麻將」
 - 每副牌山的成績：[`scripts/riichi-lab/bench/data/`](../scripts/riichi-lab/bench/data/)
 
+> 這份的「標準」是 2026-12-27 改進前的版本。改進後（差一張聽牌時算進換牌的好處）對 majiang-ai 每局再多 39 ± 18 點、對 `basic` +7 ± 18，見 [riichi-experiments.md](riichi-experiments.md)；名次沒有重排。
+
 ## 重點
 
 - **平常選 `standard`（標準）**，維持遊戲的預設打法。
