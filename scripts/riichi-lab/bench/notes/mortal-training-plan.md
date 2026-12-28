@@ -28,7 +28,7 @@ Mortal-S42 是 haor 訓練的第三方權重（Apache-2.0），不是我們的�
 
 ## 1. 權重能不能接著訓練
 
-**能，但缺四樣，都要自己補。** 實際打開權重檔，只有 `mortal`（650 個張量）和 `current_dqn`（2 個張量）；作者也說只放[推論用的張量](https://huggingface.co/haor/Mortal-S42/blob/524981f21a929e3c3b269f65af79b84163bd02ca/README.md)。
+**能，但缺四樣：三樣要補，optimizer 狀態重設就好。** 實際打開權重檔，只有 `mortal`（650 個張量）和 `current_dqn`（2 個張量）；作者也說只放[推論用的張量](https://huggingface.co/haor/Mortal-S42/blob/524981f21a929e3c3b269f65af79b84163bd02ca/README.md)。
 
 | 缺什麼 | 用途 | 怎麼補 | 難度 |
 |---|---|---|---|
