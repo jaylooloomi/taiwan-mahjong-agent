@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { profileDir } from '../platform/windows/browser.js';
 import { dayOf } from './accounts.js';
+import { keyOf } from './coins.js';
 
 export const GOAL_FILE = path.join(path.dirname(profileDir()), 'goal.json');
 
@@ -21,7 +22,7 @@ export function createGoal({ amount, site, profile, file = GOAL_FILE, today = da
     const { day, start } = JSON.parse(readFileSync(file, 'utf8'));
     if (typeof day === 'string' && start && typeof start === 'object') saved = { day, start: Object.fromEntries(Object.entries(start).filter(([, n]) => typeof n === 'number' && n >= 0)) };
   } catch { /* 第一次用，或檔案壞了：重新記 */ }
-  const key = () => { const p = profile(); return p === undefined ? null : `${site}/${p == null ? 'usual' : path.win32.basename(p)}`; };
+  const key = () => { const p = profile(); return p === undefined ? null : keyOf(site, p); };
   const start = () => { const k = key(); return k == null || saved.day !== today() ? null : saved.start[k] ?? null; };
   return {
     amount, start,

@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromeAwake, profileDir } from '../platform/windows/browser.js';
+import { coinsFile, keyOf, readCoins } from './coins.js';
 
 /** @typedef {{id:string, name:string, out?:string, login?:boolean}} Account  id：1、2…；usual 是平常用的瀏覽器；out：哪一天打到沒錢（2026-12-25），那天不再自動選它；login：要先登入（剛新增，或登入過期了），進得了遊戲就拿掉 */
 
@@ -73,6 +74,8 @@ export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = 
     const needsLogin = (id) => game.list.some((a) => a.id === id && a.login === true);
     return {
       all, isOut, needsLogin,
+      /** 上次看到的寄幣；沒打過是 null @param {string} id @returns {number|null} */
+      coins: (id) => readCoins(coinsFile(base))[keyOf(site, profileFor(site, id, base))] ?? null,
       /** 記下要不要先登入 @param {string} id @param {boolean} need */
       setLogin(id, need) { const a = game.list.find((x) => x.id === id); if (!a || needsLogin(id) === need) return; if (need) a.login = true; else delete a.login; save(); },
       /** 記下今天打到沒錢 @param {string} id */
