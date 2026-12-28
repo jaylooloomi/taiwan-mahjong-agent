@@ -43,27 +43,27 @@ const drop = (tile) => discard(tile, { fromDrawn: true });
 const set = (o = {}) => ({ ...SETTINGS, ...o });
 /** 照測試說的做的電腦；沒說要做什麼卻被問到就算錯 @param {Partial<Brain>} [o] @returns {Brain} */
 const brainOf = (o = {}) => ({ turn: () => assert.fail('不該問電腦打哪張'), claim: () => assert.fail('不該問電腦要不要吃碰'), ...o });
-/** 從畫面走到決定：情況由 phase.js 判斷 @param {TableState} state @param {import('./helpers.js').Memory} memory @param {{brain?:Brain, now?:number, minCoins?:number, stakes?:import('../../src/live/table-state.js').StakesRule}} [o] */
-function run(state, memory, { brain = brainOf(), now = 0, minCoins = 0, stakes } = {}) {
+/** 從畫面走到決定：情況由 phase.js 判斷 @param {TableState} state @param {import('./helpers.js').Memory} memory @param {{brain?:Brain, now?:number, minCoins?:number, earned?:boolean, stakes?:import('../../src/live/table-state.js').StakesRule}} [o] */
+function run(state, memory, { brain = brainOf(), now = 0, minCoins = 0, earned = false, stakes } = {}) {
   const v = viewOf(state, memory, now);
-  return decide({ view: v, memory, phase: phaseOf(v, memory), brain, settings: set({ now, minCoins, ...(stakes ? { stakes } : {}) }) });
+  return decide({ view: v, memory, phase: phaseOf(v, memory), brain, settings: set({ now, minCoins, earned, ...(stakes ? { stakes } : {}) }) });
 }
 /** 不在牌桌的畫面 @param {'lobby'|'pick'|'matchEnd'|'popup'} screen @param {string} buttons @param {[number, number]} [stakes] @returns {TableState} */
 const off = (screen, buttons, stakes) => ({ at: 0, screen, buttons: lit(buttons), prompt: seen(/** @type {const} */ ('none')), ...(stakes ? { stakes: seen({ base: stakes[0], perTai: stakes[1] }) } : {}) });
 /** 選桌清單上的一列 @param {[number, number]} [stakes] */
 const pickRow = (stakes) => { const s = off('pick', 'pickTable'); if (stakes) /** @type {any} */ (s.buttons)[0].stakes = { base: stakes[0], perTai: stakes[1] }; return s; };
 
-test('保護規則有 15 條，編號與檔名連續，每條都有 id、title、stage', async () => {
+test('保護規則有 16 條，編號與檔名連續，每條都有 id、title、stage', async () => {
   const dir = new URL('../../src/live/policies/', import.meta.url), files = readdirSync(dir).filter((f) => f !== 'index.js').sort();
-  assert.equal(POLICIES.length, 15);
-  assert.deepEqual(POLICIES.map((p) => p.id), Array.from({ length: 15 }, (_, i) => `G${i + 1}`));
+  assert.equal(POLICIES.length, 16);
+  assert.deepEqual(POLICIES.map((p) => p.id), Array.from({ length: 16 }, (_, i) => `G${i + 1}`));
   assert.deepEqual(files.map((f) => f.slice(0, 4)), POLICIES.map((_, i) => `g${String(i + 1).padStart(2, '0')}-`));
   for (const [i, f] of files.entries()) assert.equal(await import(new URL(f, dir).href), POLICIES[i], f);
   for (const p of POLICIES) {
     assert.ok(p.title.length > 0, p.id);
     assert.ok(['intent', 'memory', 'view', 'click', 'capture'].includes(p.stage), p.id);
   }
-  assert.equal(new Set(POLICIES.map((p) => p.title)).size, 15);
+  assert.equal(new Set(POLICIES.map((p) => p.title)).size, 16);
   assert.deepEqual(INTENT_POLICIES.map((p) => p.id), POLICIES.filter((p) => p.stage === 'intent').map((p) => p.id), '改決定的規則照編號順序，一條都不能漏');
 });
 
@@ -621,4 +621,13 @@ test('G8 一局最多能摸幾張由規則包給：台灣 144 − 64 − 16 留�
   assert.equal(wallGrew({ wall: 60, last: null, discards: 8, most }), false);
   assert.equal(wallGrew({ wall: 60, last: null, discards: 9, most }), true);
   assert.throws(() => liveGame('nope'), /還不會看畫面打這種麻將/);
+});
+
+// ── G16 賺夠了收工 ──
+test('G16：賺夠了：有「返回」就回大廳，不進下一桌；沒賺夠、這局還沒打完都不擋', () => {
+  const memory = memoryOf({ coins: 3000, stakes: { base: 100, perTai: 50 } });
+  assert.equal(run(off('matchEnd', 'again back'), memory, { earned: true }).intent.type, 'back');
+  assert.equal(run(off('matchEnd', 'again back bigger'), memory, { earned: true, stakes: 'max' }).intent.type, 'back');
+  for (const v of [off('matchEnd', 'again'), off('lobby', 'pickTable'), pickRow([100, 50])]) assert.equal(run(v, memory, { earned: true }).intent.type, 'wait');
+  assert.equal(run(off('matchEnd', 'again back'), memory, { earned: false }).intent.type, 'again');
 });

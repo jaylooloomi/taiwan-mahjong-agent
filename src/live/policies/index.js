@@ -18,11 +18,12 @@ import * as g12 from './g12-never-pay.js';
 import * as g13 from './g13-capture-retry.js';
 import * as g14 from './g14-min-coins.js';
 import * as g15 from './g15-cancel-auto.js';
+import * as g16 from './g16-win-goal.js';
 
 /** @typedef {import('../table-state.js').Intent} Intent */
-/** @typedef {{now:number, readyWait:number, stakes:import('../table-state.js').StakesRule|null, minCoins:number, once?:boolean, live?:boolean, scroll?:boolean, pace?:number, autoDrop?:boolean, isWin?:(counts:number[], need:number) => boolean, winSoon?:number}} Settings  stakes：null 是這種麻將不分底台；isWin、winSoon 見 games.js；live：真的會點（false 只顯示建議）；scroll：選桌清單可以捲動；pace：這桌想牌時間比較短，等待時間乘上這個 */
+/** @typedef {{now:number, readyWait:number, stakes:import('../table-state.js').StakesRule|null, minCoins:number, once?:boolean, live?:boolean, scroll?:boolean, pace?:number, autoDrop?:boolean, isWin?:(counts:number[], need:number) => boolean, winSoon?:number, earned?:boolean}} Settings  stakes：null 是這種麻將不分底台；isWin、winSoon 見 games.js；live：真的會點（false 只顯示建議）；scroll：選桌清單可以捲動；earned：今天賺夠了；pace：這桌想牌時間比較短，等待時間乘上這個 */
 /** 回原本的 intent＝不管；回 null＝這種動作不能做，重想一個；回別的 intent＝改做那個 @typedef {(intent:Intent, view:import('../view.js').View, memory:import('../memory.js').Memory, o:Settings) => Intent|null} IntentPolicy */
 
-export const POLICIES = Object.freeze([g01, g02, g03, g04, g05, g06, g07, g08, g09, g10, g11, g12, g13, g14, g15]);
+export const POLICIES = Object.freeze([g01, g02, g03, g04, g05, g06, g07, g08, g09, g10, g11, g12, g13, g14, g15, g16]);
 /** @type {readonly {id:string, title:string, apply:IntentPolicy}[]} */
-export const INTENT_POLICIES = Object.freeze([g01, g02, g03, g04, g05, g06, g07, g11, g14, g15]);
+export const INTENT_POLICIES = Object.freeze([g01, g02, g03, g04, g05, g06, g07, g11, g14, g15, g16]);

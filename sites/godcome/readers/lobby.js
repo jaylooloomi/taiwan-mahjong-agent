@@ -125,12 +125,41 @@ export function findCloseWord(im) {
   return null;
 }
 
+/** 領獎通知的兩種樣子：「恭喜獲得」是黃鈕、金色標題；「初次得卡」是藍鈕、白色標題。button：鈕的顏色 @type {Record<'gold'|'blue', {button:import('../../../src/vision/color.js').Test, ink:import('../../../src/vision/color.js').Test}>} */
+const REWARDS = {
+  gold: { button: (r, g, b) => r > 220 && g > 170 && b < 100, ink: (r, g) => r > 220 && g > 150 },
+  blue: { button: (r, g, b) => r < 90 && g < 185 && b > 200, ink: white },
+};
+/** @type {Map<string, Mask>} */
+const rewardMasks = new Map();
+/**
+ * 領獎通知，只有一顆「確定」。「確定」也可能是確定購買，所以三樣都要對才按：該在的位置只有一顆那種顏色的鈕、鈕上兩個字都像「確定」、上面的標題是「恭喜獲得」或「初次得卡」。少一樣就當作不認得。
+ * @param {Image} im @returns {Popup|null}
+ */
+export function findReward(im) {
+  const { x: [x0, x1], y: [top, bottom, step], dx, ok, kinds } = layout.close.reward, half = ok.w / 2;
+  const mask = (/** @type {string} */ key, /** @type {() => Mask} */ make) => { let m = rewardMasks.get(key); if (!m) rewardMasks.set(key, (m = make())); return m; };
+  const near = (/** @type {number} */ x) => /** @type {Range} */ ([x - dx, x + dx]);
+  for (const kind of /** @type {const} */ (['gold', 'blue'])) for (let y = top; y <= bottom; y += step) {
+    const { mid, width, title } = kinds[kind], { button, ink } = REWARDS[kind];
+    // 太短的是背景的花紋，不是鈕
+    const runs = rowRuns(im, y, button, x0, x1).filter(([a, b]) => b - a > 20), [a, b] = runs[0] ?? [0, 0];
+    if (runs.length !== 1 || b - a < width[0] || b - a > width[1] || Math.abs((a + b) / 2 - mid) > dx) continue;
+    // 兩個字分開比：「確認」有一半一樣
+    const words = [0, 1].map((k) => findMask(im, mask(`ok${k}`, () => maskOf(glyph('reward-ok'), ok.at[0] + k * half, ok.at[1], half, ok.h, white)), white, near(ok.at[0] + mid - ok.mid + k * half), [y + ok.dy[0], y + ok.dy[1] - ok.h]));
+    const head = mask(title.glyph, () => maskOf(glyph(title.glyph), title.at[0], title.at[1], title.w, title.h, ink));
+    if (words.some((w) => w.j < WORD.strict) || findMask(im, head, ink, near(title.at[0]), [title.y[0], title.y[1] - title.h]).j < WORD.min) continue;
+    return { close: { x: mid, y: words[0].y + ok.h / 2, what: '領獎通知按「確定」' }, buys: [] };
+  }
+  return null;
+}
+
 /** 廣告或確認框：關閉鈕，和絕不能按的付費鈕 @param {Image} im @returns {Popup|null} */
 export function findPopup(im) {
   const close = findCloseX(im);
   if (close) return { close, buys: findBuys(im) };
   const pair = findConfirmPair(im);
-  return pair?.close ? pair : findCloseWord(im) ?? pair;
+  return pair?.close ? pair : findCloseWord(im) ?? pair ?? findReward(im);
 }
 
 // ── 大廳、選底台頁：跟存下來的縮圖比 ──────────────────────

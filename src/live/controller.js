@@ -39,7 +39,8 @@ import { fresh, viewKey, viewOf } from './view.js';
  * @property {() => void} [hide]
  * @property {(name:string, im:Image) => void} [snapshot]               存截圖，之後拿來查問題
  */
-/** @typedef {{stakes?:import('./table-state.js').StakesRule, once?:boolean, minCoins?:number, readyMin?:number, style?:string, syncMelds?:boolean, untilBroke?:boolean}} Options  once：只打一桌；untilBroke：沒有打得起的桌就結束，不留在選桌頁等；readyMin：聽的牌剩幾張以上才按聽；syncMelds：副露讀完才往下走（重播用） */
+/** 今天第一局開始時的寄幣：start 是記下的（還沒記是 null），begin 記下來（今天已經記過就不動，回 false） @typedef {{amount:number, start:() => number|null, begin:(coins:number) => boolean}} Goal */
+/** @typedef {{stakes?:import('./table-state.js').StakesRule, once?:boolean, minCoins?:number, readyMin?:number, style?:string, syncMelds?:boolean, untilBroke?:boolean, goal?:Goal}} Options  goal：今天賺到多少就收工； once：只打一桌；untilBroke：沒有打得起的桌就結束，不留在選桌頁等；readyMin：聽的牌剩幾張以上才按聽；syncMelds：副露讀完才往下走（重播用） */
 
 /** 每張截圖都要讀的；手牌比較慢，要搶時間的時候不讀 @type {readonly Field[]} */
 const BASE = ['buttons', 'wall', 'coins', 'ready', 'stakes'];
@@ -71,6 +72,8 @@ const DOUBT = 12000;
 const OFF_TABLE = new Set(['lobby', 'pick', 'result', 'matchEnd', 'popup', 'unknown']);
 /** 看到這些畫面，剛才那一局一定結束了（彈窗、認不得的畫面可能只是蓋在牌桌上） */
 const LEFT_TABLE = new Set(['lobby', 'pick', 'matchEnd']);
+/** 賺夠了：回到大廳、選桌頁看這麼久，最後一局的寄幣更新了還是夠才收工；回不去大廳就在結算頁等久一點 */
+const EARNED = 5000, EARNED_END = 20000;
 /** 單桌結算等寄幣的時間上限，包含返回、關廣告和截圖重試 */
 const SETTLE_WAIT = 15000;
 /** 做成了手牌會變少的動作 */
@@ -139,7 +142,9 @@ export function createController({ adapter, io, options = {}, rules = rulesOf(ad
   const trouble = new Map();
   /** 要求停止了沒；停止時截圖一直失敗也要停得下來 */
   let stopping = () => false, blind = false;
-  let settleUntil = 0, finished = false, broke = false;
+  let settleUntil = 0, finished = false, broke = false, earned = false;
+  /** 從什麼時候開始賺夠了、又不在牌桌上 @type {number|null} */
+  let rich = null;
   /** 從什麼時候開始沒有打得起的桌 @type {number|null} */
   let poor = null;
   /** 從什麼時候開始不在牌桌上、寄幣又低於能玩的最低金額 @type {number|null} */
@@ -528,7 +533,14 @@ export function createController({ adapter, io, options = {}, rules = rulesOf(ad
       if (phase === 'claim' && view.whole) memory.asked = { tile: game.claimedTile(view)?.tile ?? null, tiles: view.hand ?? [] };
     }
 
-    const { intent, changed } = decide({ view, memory, phase, brain, settings: { now: at, readyWait: timing.readyWait, stakes, minCoins, once: options.once, live: io.enabled(), scroll: io.wheel != null, pace, autoDrop: adapter.defaults.autoDrop, isWin: game.isWin, winSoon: game.winSoon } });
+    // 今天第一局開始時的寄幣記下來，之後跟它比
+    const { goal } = options;
+    if (goal && memory.coins != null && !OFF_TABLE.has(phase) && goal.begin(memory.coins)) note(`今天從寄幣 ${memory.coins} 開始，賺到 ${goal.amount} 就收工`);
+    const from = goal?.start() ?? null, enough = goal != null && from != null && memory.purse != null && memory.purse - from >= goal.amount;
+    if (!enough || !LEFT_TABLE.has(phase)) rich = null;
+    else if (at - (rich ??= at) >= (phase === 'matchEnd' ? EARNED_END : EARNED)) { earned = finished = true; record('goal', { coins: [from, memory.purse] }); return; }
+
+    const { intent, changed } = decide({ view, memory, phase, brain, settings: { earned: enough, now: at, readyWait: timing.readyWait, stakes, minCoins, once: options.once, live: io.enabled(), scroll: io.wheel != null, pace, autoDrop: adapter.defaults.autoDrop, isWin: game.isWin, winSoon: game.winSoon } });
     if (maybeNew && intent.type !== 'win') return;
     const gone = () => { broke = finished = true; record('broke', { coins: memory.purse ?? memory.coins }); };
     // 低於能玩的最低金額：不管現在是大廳還是跳出哪種推銷視窗（關掉又跳，永遠到不了選桌頁），都不用再試
@@ -582,6 +594,8 @@ export function createController({ adapter, io, options = {}, rules = rulesOf(ad
     get phase() { return phase; },
     /** 因為沒有打得起的桌才結束的 */
     get broke() { return broke; },
+    /** 因為今天賺夠了才結束的 */
+    get earned() { return earned; },
     /** 沒有正在等結果的動作、也不是輪到自己 */
     idle: () => !memory.pending && IDLE.has(phase),
     /** 一直看到 stop() 說停；只在沒事的時候停。讀取出錯記一筆、下一張再試 @param {() => boolean} stop */

@@ -25,7 +25,7 @@ test('選的遊戲與模式變成 live.js 的參數；另外寫的選項也帶�
 });
 
 test('選單頁列出每個遊戲；還不能自動打的要標出來；官方圖示只放網址', () => {
-  const data = JSON.parse(/** @type {RegExpExecArray} */ (/const SITES = (\[.*\]), ACCOUNTS = null, LANG = null;/.exec(pageOf(SITES)))[1]);
+  const data = JSON.parse(/** @type {RegExpExecArray} */ (/const SITES = (\[.*\]), ACCOUNTS = null, LANG = null, GOAL = 0;/.exec(pageOf(SITES)))[1]);
   assert.deepEqual(data.map((/** @type {any} */ s) => [s.name, s.modes, s.plays, s.local]), [['神來也', true, true, false], ['明星三缺一', false, false, false], ['沙盒', false, true, true], ['日麻沙盒', false, false, true], ...['雀魂', '天鳳', '麻雀一番街', 'MJ 麻雀', '麻雀格闘倶楽部'].map((n) => [n, false, false, false])]);
   assert.ok(!('error' in planOf({ site: 'riichisandbox' }, SITES)), '日麻沙盒可以開始');
   assert.equal(findSite('開啟沙盒')?.id, 'sandbox', '沒說日麻就是台麻的');
@@ -88,7 +88,8 @@ test('選單上的帳號：可以新增、改名，選了誰就用誰；沒有�
   assert.equal((await post('start', { site: 'majsoul', account: '2' }))[0], 400, '別的遊戲的帳號不能用');
   assert.deepEqual(await post('account', { site: 'mingxing', id: '1', remove: true }), [200, { id: '1' }]);
   assert.deepEqual(await post('account', { site: 'mingxing', id: '2', remove: true }), [200, { id: '2' }]);
-  const shown = JSON.parse(/** @type {RegExpExecArray} */ (/ACCOUNTS = (\{.*\}), LANG = "ja";/.exec(await (await fetch(menu.url)).text()))[1]);
+  assert.deepEqual([(await post('goal', { goal: 2000 }))[0], (await post('goal', { goal: -1 }))[0], (await post('goal', { goal: null }))[0], accounts.goal(), createAccounts({ base, usual: false }).goal()], [200, 400, 400, 2000, 2000], '每天賺多少收工會記得');
+  const shown = JSON.parse(/** @type {RegExpExecArray} */ (/ACCOUNTS = (\{.*\}), LANG = "ja", GOAL = 2000;/.exec(await (await fetch(menu.url)).text()))[1]);
   assert.deepEqual([shown.godcome, shown.mingxing, shown.majsoul].map((g) => g.list.map((/** @type {any} */ a) => a.name)), [['本尊', '小 號'], [], ['帳號 1']]);
   assert.deepEqual(shown.godcome.list.map((/** @type {any} */ a) => a.login), [false, true], '選單標得出誰要登入');
   assert.ok(!('sandbox' in shown) && !('riichisandbox' in shown), '不用登入的沒有帳號');
