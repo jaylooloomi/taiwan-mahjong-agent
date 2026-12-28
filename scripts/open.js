@@ -20,7 +20,7 @@ import { openWindow, profileOf } from '../platform/windows/browser.js';
 import { Screen } from '../platform/windows/screen.js';
 import { SITES } from '../sites/list.js';
 import { createAccounts, profileFor } from './accounts.js';
-import { blocked, closeAll, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
+import { blocked, closeAll, closeGame, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
 import { BROKE, EARNED, openArgs, running, sharedDir } from './live-options.js';
 import { openMenu, wantsMenu } from './menu.js';
 
@@ -37,9 +37,20 @@ const book = createAccounts();
 /** 選單開在哪個瀏覽器：上次那個遊戲、那個帳號的 */
 const home = profileFor(book.game(), book.of(book.game()).last());
 
+/** 哪些帳號確定還登入著：上次進遊戲的那個瀏覽器還開著。關掉過就不確定了（網站的登入會跟著消失） @returns {Promise<string[]>} */
+async function signedNow() {
+  const eyes = new Screen(), known = new Map(), on = [];
+  try {
+    for (const s of SITES) for (const a of book.of(s.id).all()) {
+      const pid = book.of(s.id).pid(a.id), at = profileFor(s.id, a.id);
+      if (pid && at && (await windowsOf(eyes, at, known)).some((w) => w.pid === pid)) on.push(`${s.id}/${a.id}`);
+    }
+  } finally { eyes.close(); }
+  return on;
+}
 /** 沒說要開哪個：開選單等使用者選。reply 告訴選單那一頁接著去哪 */
 async function ask() {
-  const menu = await openMenu({ sites: SITES, extra: argv, accounts: book });
+  const menu = await openMenu({ sites: SITES, extra: argv, accounts: book, signed: await signedNow().catch(() => []) });
   if ('error' in menu) return menu;
   openWindow(menu.url, home);
   console.log('已開啟選單：請選遊戲和模式，再按開始');
@@ -135,6 +146,8 @@ async function arrive(at, first) {
     return 'late';
   } finally { eyes.close(); }
 }
+/** 這個帳號的瀏覽器是哪個程序 @param {string} id */
+async function browserOf(id) { const at = profileFor(site.id, id), eyes = new Screen(); try { return at ? (await windowsOf(eyes, at))[0]?.pid : undefined; } catch { return undefined; } finally { eyes.close(); } }
 /** @param {string} file @param {string[]} more @param {(kill:() => void) => void} [started] @returns {Promise<number>} */
 const run = (file, more, started) => new Promise((done) => { const child = spawn(process.execPath, [here(file), ...more], { stdio: 'inherit' }); child.on('exit', (code) => done(code ?? 1)); started?.(() => child.kill()); });
 /** 沒有遊戲可以打了，不要讓使用者面對空空的桌面：回首頁，可以新增帳號或改玩別的 @param {string} why */
@@ -170,13 +183,19 @@ for (let first = true; ; first = false) {
   if (halted) process.exit(0);
   if (found === 'game') {
     // 進得了遊戲才算用過這個帳號：換過去卻沒登入的，不會變成下次開的那個
-    if (now && !local) { accounts.setLogin(now, false); if (!first) accounts.use(now); }
+    if (now && !local) { accounts.entered(now, await browserOf(now)); if (!first) accounts.use(now); }
     // 選單已經沒用了（伺服器關了，重新整理會連不上）：順手關掉。使用者換到別的分頁就不會是這個標題
     if (first && 'reply' in plan) { const eyes = new Screen(); try { for (const w of await windowsOf(eyes, home)) if (isMenu(w.title)) await eyes.closeWindow(w.hwnd).catch(() => {}); } finally { eyes.close(); } }
     console.log(`看到遊戲視窗，開始${now && !local ? `（${nameOf(now)}）` : ''}`);
     const code = await play([...goal, ...(rotate ? ['--until-broke'] : [])]);
     if (code === CLOSED) await goHome('遊戲視窗關掉了');
-    if (code === EARNED) { console.log('今天賺夠了，收工：不換帳號，遊戲視窗留著。還要打就把選單上的「每天賺多少收工」改大，或改成 0（不限）'); process.exit(0); }
+    if (code === EARNED) {
+      // 收工：不換帳號，回選單；選單開好了才關遊戲，登入才留得住。平常用的瀏覽器不替使用者關
+      console.log('今天賺夠了，收工。還要打就把選單上的「每天賺多少收工」改大，或改成 0（不限）');
+      const eyes = new Screen();
+      if (rotate) void closeGame(eyes, profileFor(site.id, now), { sleep }).catch(() => false).then((ok) => { if (!ok) console.error('遊戲視窗關不掉，請自己關'); eyes.close(); });
+      await goHome('遊戲打完了');
+    }
     if (code !== BROKE || !now) process.exit(code);
     accounts.runOut(now);
     console.log(`「${nameOf(now)}」今天沒錢了，關掉它的視窗`);

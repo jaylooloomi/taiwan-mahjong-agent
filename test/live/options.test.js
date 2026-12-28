@@ -41,7 +41,7 @@ test('--goal：今天賺到多少就收工；選單設的會帶進來，收工�
   assert.equal(/** @type {any} */ (args('--site godcome --goal 0')).goal, 0);
   for (const bad of ['--goal', '--goal x', '--goal -5', '--goal 1.5']) assert.ok('error' in args(`--site godcome ${bad}`), bad);
   assert.match(script('open.js'), /!args\.includes\('--goal'\) \? \['--goal', String\(book\.goal\(\)\)\]/);
-  assert.match(script('open.js'), /if \(code === EARNED\) \{[^\n]*process\.exit\(0\); \}\n\s*if \(code !== BROKE/);
+  assert.match(script('open.js'), /if \(code === EARNED\) \{[\s\S]*?if \(rotate\) [^\n]*closeGame\([\s\S]*?await goHome\([^\n]*\n\s*\}\n\s*if \(code !== BROKE/, '收工：關掉遊戲、回選單，不換帳號');
 });
 
 test('--ready-min：聽牌剩幾張以上才按聽', () => {

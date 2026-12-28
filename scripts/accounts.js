@@ -8,7 +8,7 @@ import path from 'node:path';
 import { chromeAwake, profileDir } from '../platform/windows/browser.js';
 import { coinsFile, keyOf, readCoins } from './coins.js';
 
-/** @typedef {{id:string, name:string, out?:string, login?:boolean}} Account  id：1、2…；usual 是平常用的瀏覽器；out：哪一天打到沒錢（2026-12-25），那天不再自動選它；login：要先登入（剛新增，或登入過期了），進得了遊戲就拿掉 */
+/** @typedef {{id:string, name:string, out?:string, login?:boolean, pid?:number}} Account  id：1、2…；usual 是平常用的瀏覽器；out：哪一天打到沒錢（2026-12-25），那天不再自動選它；login：要先登入（剛新增，或登入過期了），進得了遊戲就拿掉；pid：上次進遊戲的是哪個瀏覽器程序，它還開著才確定登入還在 */
 
 /** 平常用的 Chrome（蓋住也會更新時才能選） */
 export const USUAL = 'usual';
@@ -44,7 +44,7 @@ export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = 
     // 遊戲代號、id 會變成資料夾名稱：只收小寫字母、數字
     if (typeof last === 'string' && SITE.test(last)) state.last = last;
     for (const [site, g] of Object.entries(/** @type {Record<string, any>} */ (games))) {
-      if (SITE.test(site) && Array.isArray(g?.list)) state.games[site] = { last: typeof g.last === 'string' ? g.last : null, ...(Number.isInteger(g.next) && g.next > 0 ? { next: g.next } : {}), list: g.list.filter((/** @type {any} */ a) => ID.test(a?.id) && typeof a.name === 'string').map((/** @type {any} */ a) => ({ id: a.id, name: a.name, ...(typeof a.out === 'string' ? { out: a.out } : {}), ...(a.login === true ? { login: true } : {}) })) };
+      if (SITE.test(site) && Array.isArray(g?.list)) state.games[site] = { last: typeof g.last === 'string' ? g.last : null, ...(Number.isInteger(g.next) && g.next > 0 ? { next: g.next } : {}), list: g.list.filter((/** @type {any} */ a) => ID.test(a?.id) && typeof a.name === 'string').map((/** @type {any} */ a) => ({ id: a.id, name: a.name, ...(typeof a.out === 'string' ? { out: a.out } : {}), ...(a.login === true ? { login: true } : {}), ...(Number.isInteger(a.pid) && a.pid > 0 ? { pid: a.pid } : {}) })) };
     }
   } catch { /* 第一次用，或檔案壞了：從一個帳號開始 */ }
   const save = () => { mkdirSync(dir, { recursive: true }); writeFileSync(`${file}.tmp`, JSON.stringify(state)); renameSync(`${file}.tmp`, file); };
@@ -77,7 +77,11 @@ export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = 
       /** 上次看到的寄幣；沒打過是 null @param {string} id @returns {number|null} */
       coins: (id) => readCoins(coinsFile(base))[keyOf(site, profileFor(site, id, base))] ?? null,
       /** 記下要不要先登入 @param {string} id @param {boolean} need */
-      setLogin(id, need) { const a = game.list.find((x) => x.id === id); if (!a || needsLogin(id) === need) return; if (need) a.login = true; else delete a.login; save(); },
+      setLogin(id, need) { const a = game.list.find((x) => x.id === id); if (!a || needsLogin(id) === need) return; if (need) { a.login = true; delete a.pid; } else delete a.login; save(); },
+      /** 進得了遊戲：不用登入了，記下是哪個瀏覽器程序 @param {string} id @param {number|undefined} pid */
+      entered(id, pid) { const a = game.list.find((x) => x.id === id); if (!a) return; delete a.login; if (pid) a.pid = pid; else delete a.pid; save(); },
+      /** 上次進遊戲的瀏覽器程序；不知道是 null @param {string} id @returns {number|null} */
+      pid: (id) => game.list.find((a) => a.id === id)?.pid ?? null,
       /** 記下今天打到沒錢 @param {string} id */
       runOut(id) { const a = game.list.find((x) => x.id === id); if (a) { a.out = today(); save(); } },
       has: (/** @type {unknown} */ id) => all().some((a) => a.id === id),

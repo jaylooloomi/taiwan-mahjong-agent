@@ -79,6 +79,24 @@ export async function windowsOf(screen, profile, known = new Map()) {
 }
 
 /**
+ * 收工：等選單在同一個瀏覽器開好，再關掉其他視窗。網站的登入在瀏覽器整個關掉時就沒了，留著選單，下次選它就不用重新登入。
+ * 關不掉的不結束程序（選單也在裡面）；選單一直沒出現才整個關掉。
+ * @param {Pick<import('../platform/windows/screen.js').Screen, 'windows'|'argsOf'|'closeWindow'>} screen @param {string|null} profile @param {{sleep:(ms:number) => Promise<unknown>, kill?:(pid:number) => void, wait?:number, tries?:number}} o @returns {Promise<boolean>}
+ */
+export async function closeGame(screen, profile, { sleep, kill, wait = 20, tries = 10 }) {
+  if (profile == null) return false;
+  const known = new Map(), look = () => windowsOf(screen, profile, known);
+  let all = await look();
+  for (let i = 0; i < wait && !all.some((w) => isMenu(w.title)); i++) { await sleep(1000); all = await look(); }
+  if (!all.some((w) => isMenu(w.title))) return closeAll(screen, profile, { sleep, kill, tries });
+  const old = new Set(all.filter((w) => !isMenu(w.title)).map((w) => w.hwnd));
+  for (const hwnd of old) await screen.closeWindow(hwnd).catch(() => {});
+  const left = async () => (await look()).some((w) => old.has(w.hwnd));
+  for (let i = 0; i < tries && await left(); i++) await sleep(1000);
+  return !await left();
+}
+
+/**
  * 關掉遊戲專用瀏覽器的視窗。先照一般方式關（登入狀態會存好），一直關不掉（跳出「要離開嗎」）才結束那個程序。平常用的瀏覽器一律不關。
  * @param {Pick<import('../platform/windows/screen.js').Screen, 'windows'|'argsOf'|'closeWindow'>} screen @param {string|null} profile @param {{sleep:(ms:number) => Promise<unknown>, kill?:(pid:number) => void, tries?:number}} o @returns {Promise<boolean>}
  */
