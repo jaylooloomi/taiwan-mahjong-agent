@@ -2,6 +2,10 @@
 
 權重是第三方的 [Mortal-S42](https://huggingface.co/haor/Mortal-S42)（作者 haor，Apache-2.0），程式是 [Mortal](https://github.com/Equim-chan/Mortal)（AGPL-3.0，只放在 `output/riichi-ext/`，不進 repo）。兩者都不是我們的。只做離線模擬，純供學術研究。
 
+**結論（2026-12-28）：沒通過，不套用。** 選出的 H1（可以立直的那一巡交給 `standard`）和原版 Mortal 各打滿 4,800 場 × 2 桌：兩桌平均每局多 59.9 ± 11.0 點，但放槍率兩桌都明顯上升（+0.34 ± 0.10、+0.44 ± 0.08 個百分點），平均名次沒有變好（−0.0009 ± 0.0073）。五條標準過四條，放槍率那條沒過。
+
+成績檔：`data/hybrid-{mortal,h1,h2}-{majiang,basic}-tune.jsonl`（第一步，各 1,200 場）、`data/hybrid-{mortal,h1}-{majiang,basic}-valid.jsonl`（第二步，各 4,800 場）。
+
 起因：把 `standard` 的立直換成 Mortal 的，兩桌平均每局少 46 ± 15 點，所以猜反過來會變強。這只是猜測：Mortal 默聽後自己接著打，結果可能不同；它是為名次訓練的，少立直也可能是對的。
 
 ## 候選
@@ -130,3 +134,5 @@ bash scripts/riichi-lab/bench/hybrid.sh valid h1
 ```bash
 node scripts/riichi-lab/bench/teacher/hybrid-report.js valid h1
 ```
+
+比賽會讀已存的成績、不重打；要真的重打，用 `SAVE=空資料夾` 換存檔位置。`hybrid-report.js` 只讀 `data/`。第二步 4 核心約 8.5 小時。
