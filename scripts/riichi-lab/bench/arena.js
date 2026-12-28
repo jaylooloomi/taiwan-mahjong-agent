@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { record } from '../arena.js';
 import { createAgent, entrant } from './entrants.js';
 import { blankFaults } from './external.js';
+import './fast-majiang.js';
 import { playMatch } from './play.js';
 import { summarize } from './stats.js';
 

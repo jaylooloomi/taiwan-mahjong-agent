@@ -9,11 +9,11 @@ export const METRICS = {
 };
 
 /** 比值與每副牌山的影響量（用來算誤差、成對比較） */
-function ratio(rows, [f, g]) {
+export function ratio(rows, [f, g]) {
   const G = sum(rows, g), m = G ? sum(rows, f) / G : 0, n = rows.length;
   return { m, parts: rows.map((r) => (G ? ((f(r) - m * g(r)) * n) / G : 0)) };
 }
-const seOf = (parts) => (parts.length > 1 ? Math.sqrt(parts.reduce((x, v) => x + v * v, 0) / (parts.length * (parts.length - 1))) : 0);
+export const seOf = (parts) => (parts.length > 1 ? Math.sqrt(parts.reduce((x, v) => x + v * v, 0) / (parts.length * (parts.length - 1))) : 0);
 
 export const measure = (rows) => Object.fromEntries(Object.entries(METRICS).map(([k, fg]) => { const { m, parts } = ratio(rows, fg); return [k, [m, seOf(parts)]]; }));
 
