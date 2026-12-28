@@ -20,7 +20,7 @@ import { openWindow, profileOf } from '../platform/windows/browser.js';
 import { Screen } from '../platform/windows/screen.js';
 import { SITES } from '../sites/list.js';
 import { createAccounts, profileFor } from './accounts.js';
-import { blocked, closeAll, closeGame, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
+import { blocked, closeAll, closeGame, gaveUp, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
 import { BROKE, EARNED, openArgs, running, sharedDir } from './live-options.js';
 import { openMenu, wantsMenu } from './menu.js';
 
@@ -122,17 +122,18 @@ let halted = false;
 process.on('SIGINT', () => { if (halted) process.exit(1); halted = true; });
 
 /**
- * 等遊戲畫面出現；使用者登入完就替他進遊戲。發現沒登入：自動換過去的（first 是 false）回 'login'，不等了；使用者自己開的改開官網，繼續等他登入
- * @param {string|null} at 哪個帳號的瀏覽器 @param {boolean} first @returns {Promise<'game'|'login'|'late'>}
+ * 等遊戲畫面出現；使用者登入完就替他進遊戲。發現沒登入：自動換過去的（first 是 false）回 'login'，不等了；使用者自己開的改開官網，繼續等他登入；使用者把視窗都關掉了回 'closed'
+ * @param {string|null} at 哪個帳號的瀏覽器 @param {boolean} first @returns {Promise<'game'|'login'|'closed'|'late'>}
  */
 async function arrive(at, first) {
-  const eyes = new Screen(), back = signedIn(site.home), known = new Map();
+  const eyes = new Screen(), back = signedIn(site.home), quit = gaveUp(), known = new Map();
   let shut = blocked(site.play, site.home);
   try {
     for (const until = Date.now() + (first ? PATIENCE : NEXT); Date.now() < until && !halted; await sleep(EVERY)) {
       if (await eyes.pickWindow(site.title)) return 'game';
       if (!site.play) continue;
       const titles = (await windowsOf(eyes, at, known)).map((w) => w.title);
+      if (at && quit(titles)) return 'closed';
       if (back(titles)) { console.log('登入好了，進遊戲'); openWindow(site.play, at); }
       if (!shut(titles, Date.now())) continue;
       if (now) accounts.setLogin(now, true);
@@ -154,6 +155,17 @@ const run = (file, more, started) => new Promise((done) => { const child = spawn
 async function goHome(why) {
   console.log(`${why}，回到選單`);
   process.exit(await run('open.js', wantsMenu(argv) ? argv : []));
+}
+/** 按過「開始」的選單不能再按：新的開好了就收掉舊的 */
+async function dropOldMenu() {
+  const eyes = new Screen(), known = new Map(), menus = async () => (await windowsOf(eyes, home, known)).filter((w) => isMenu(w.title)).map((w) => w.hwnd);
+  try {
+    const old = await menus(), all = async () => (await eyes.windows()).filter((w) => isMenu(w.title) && !old.includes(w.hwnd));
+    for (let i = 0; old.length && i < 20; i++) {
+      await sleep(1000);
+      if ((await all()).length) { for (const h of old) await eyes.closeWindow(h); return; }
+    }
+  } finally { eyes.close(); }
 }
 /** 打到結束；使用者自己把遊戲視窗關掉就停下來（CLOSED） @param {string[]} more */
 async function play(more) {
@@ -181,6 +193,10 @@ for (let first = true; ; first = false) {
   done.add(now);
   const found = await arrive(now ? profileFor(site.id, now) : open.at, first);
   if (halted) process.exit(0);
+  if (found === 'closed') {
+    if ('reply' in plan) void dropOldMenu().catch(() => {});
+    await goHome('登入的視窗關掉了');
+  }
   if (found === 'game') {
     // 進得了遊戲才算用過這個帳號：換過去卻沒登入的，不會變成下次開的那個
     if (now && !local) { accounts.entered(now, await browserOf(now)); if (!first) accounts.use(now); }
