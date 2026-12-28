@@ -64,6 +64,15 @@ test('同樣的局面一定做同樣的決定', () => {
   assert.deepEqual(play(), play());
 });
 
+test('標準差一張聽牌時，會算進換牌變好的好處；其他打法沒有跟著改', () => {
+  const obs = scene({ hand: '23466788m8p2458s', drawn: '8s', drawable: 42, dora: '9m' }), cut = (/** @type {string} */ kind, style = {}) => name(createBot(kind, { style }).decide(obs, turn(obs)));
+  assert.deepEqual([cut('standard'), cut('standard', { swap: 0 })], ['2s', '8p']);
+  assert.equal(createBot('aggressive').style.swap, 0);
+  assert.equal(createBot('cautious').style.swap, 0);
+  // close 沒通過驗收，預設要維持關閉
+  for (const kind of ['standard', 'aggressive', 'cautious']) assert.equal(createBot(kind).style.close, 0);
+});
+
 test('早巡聽兩面就立直', () => {
   const obs = scene({ hand: '234m567p34588s67s', drawn: '3z', drawable: 50 });
   assert.equal(name(createBot('standard').decide(obs, turn(obs, '3z'))), '立直 3z');

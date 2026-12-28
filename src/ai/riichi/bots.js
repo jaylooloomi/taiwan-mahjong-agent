@@ -37,6 +37,7 @@ export const STANDARD = Object.freeze({
   ronRiichi: 0.45, ronSilent: 0.7, ronEdge: 1.5, ponRate: 1.2, chowRate: 0.45, callDeep: 1,
   rival: 0.016, rivalFrom: 3, rivalMax: 0.2, tenpaiEnd: 1500, winExtra: 1500, push: 0.5,
   danger: 0.9,         // 放槍損失的倍率（跟 majiang-ai 對打量到的放槍率約是估計的 0.87 倍）
+  dangerOpen: 1,       // 對沒立直的人（有副露或門清都算），放槍損失再乘多少
   silent: 0.15,        // 門清沒立直的人：估計的聽牌率（巡數％）再乘多少；實際聽牌不到 1%
   open: 0.8,           // 有副露的人：聽牌率再乘多少
   callMargin: 1,       // 吃碰後的期望值要是原本的幾倍才吃碰
@@ -44,13 +45,22 @@ export const STANDARD = Object.freeze({
   deep: 2,             // 向聽數在這以內才算完整的期望值
   swap: 0,             // 向聽不變但牌型變好的牌：好處乘幾倍（大約等於還會摸到幾次）；0 是不算
   swapDeep: 1,         // 幾向聽以內才算
+  close: 0,            // 近聽牌、場面平靜時，分數差不多的牌再比細節（見 closeCall），乘多少；0 是不比
+  closeSpan: 0.1,      // 比第一名少幾成以內算差不多
+  closeCount: 0.01,    // 下面都是「值第一名的幾成」。每多一張進張
+  closeWiden: 0.013,   // 換一張牌之後，平均會多出的進張，每張
+  closeLate: 0.6,      // 第 5 巡起，先打以後危險的牌：乘對手聽牌時的平均放槍率
+  closeEarly: -0.25,   // 第 4 巡以前
+  closeFar: Object.freeze([0.07, 0.03, 0.075, 0.04, 0]), // 兩向聽時先打孤立價值低的：客風、役牌、一九、二八、三到七
   farStay: 1,          // 離聽牌還遠時，不鳴牌的價值倍率
   far: Object.freeze([0, 0, 0, 900, 500, 250, 100]), // 離聽牌還遠時，各向聽數大約值幾點
 });
 
 /** 各種打法 */
 export const BOT_STYLES = Object.freeze({
-  standard: Object.freeze({}),
+  // 我們自主調整的規則打法：拿 Mortal 的選擇當參考找方向，規則和參數都是自己的，沒有神經網路。
+  // swap 是 2026-12-27 加的，只驗證過標準，所以進攻、保守不跟著改（見 docs/bot-research.md）
+  standard: Object.freeze({ swap: 1 }),
   aggressive: Object.freeze({ danger: 0.55, push: 0.2 }),
   cautious: Object.freeze({ danger: 1.4, push: 1 }),
   basic: Object.freeze({ useValue: false, useDefense: false, useCalls: false }),
@@ -134,7 +144,7 @@ export class RiichiBot {
   risk(t, k) {
     if (!this.style.useDefense) return { loss: 0, rate: 0 };
     let loss = 0, rate = 0;
-    for (const o of t.threats) { const p = o.p * o.risk[k]; rate += p; loss += p * (o.loss + 300 * t.honba); }
+    for (const o of t.threats) { const p = o.p * o.risk[k]; rate += p; loss += p * (o.loss + 300 * t.honba) * (o.riichi ? 1 : this.style.dangerOpen); }
     return { loss: loss * this.style.danger, rate: Math.min(1, rate) };
   }
 
@@ -178,6 +188,31 @@ export class RiichiBot {
     return out.sort((a, b) => b.ev - a.ev || a.shanten - b.shanten || b.order - a.order || keepValue(a.kind, t, isRedFive(a.tile)) - keepValue(b.kind, t, isRedFive(b.tile)) || a.kind - b.kind);
   }
 
+  /**
+   * 近聽牌（一、二向聽）、沒有人看起來聽牌時，期望值差不多的牌再比細節：進張多寡、以後會不會變寬、以後危不危險。
+   * 期望值只算「直接往前進」，差不到一成時分不出好壞。直接改 rows 的分數和順序。
+   * @param {Table} t @param {any[]} rows rank() 的結果
+   */
+  closeCall(t, rows) {
+    const { style } = this, [top] = rows, s = top.shanten, c = Uint8Array.from(t.counts), unit = Math.max(300, top.ev), total = Math.max(1, t.left.reduce((a, b) => a + b, 0));
+    if (s < 1 || s > 2 || t.threats.some((o) => o.riichi || (o.open && o.p >= 0.25))) return;
+    const list = rows.filter((o) => o.shanten === s && o.ev >= top.ev - style.closeSpan * unit).slice(0, 8);
+    if (list.length < 2) return;
+    for (const o of list) {
+      const k = o.kind, r = k % 9;
+      c[k]--;
+      const count = countOf(c, t, s);
+      let add = style.closeCount * count + (style.closeWiden ? style.closeWiden * widen(c, t, s, k, count) / total : 0);
+      c[k]++;
+      add += (t.turn > 4 ? style.closeLate : style.closeEarly) * t.threats.reduce((sum, x) => sum + x.risk[k], 0) / Math.max(1, t.threats.length);
+      if (s === 2) add += style.closeFar[k >= 27 ? (k >= 31 || k === t.roundWind || k === t.seatWind ? 1 : 0) : r === 0 || r === 8 ? 2 : r === 1 || r === 7 ? 3 : 4];
+      o.ev += style.close * unit * add;
+    }
+    // 沒列入比較的，本來就比較差：加的分數不影響它們
+    const rest = rows.filter((o) => !list.includes(o));
+    rows.splice(0, rows.length, ...list.sort((a, b) => b.ev - a.ev), ...rest);
+  }
+
   /** 離聽牌還遠時大約值幾點 @param {number} s 向聽 @param {number} T 還能摸幾次 */
   farWorth(s, T) { return this.style.far[Math.min(6, s)] * Math.min(1, (T / 13) ** 2); }
 
@@ -189,7 +224,9 @@ export class RiichiBot {
     const abort = options.find((o) => o.type === 'abort');
     if (abort && this.shouldAbort(t)) return abort;
     if (discards.length === 1) return discards[0];
-    const rows = this.rank(t, { counts: t.counts, ids: t.ids, melds: t.me.melds, need: t.need }, discards.map((o) => o.tile), ready), best = rows[0];
+    const rows = this.rank(t, { counts: t.counts, ids: t.ids, melds: t.me.melds, need: t.need }, discards.map((o) => o.tile), ready);
+    if (this.style.close && this.style.useValue) this.closeCall(t, rows);
+    const best = rows[0];
     if (this.trace) this.trace.rows = rows;
     return best.riichi ? options.find((o) => o.ready && o.tile === best.tile) : discards.find((o) => o.tile === best.tile);
   }
@@ -252,6 +289,30 @@ export class RiichiBot {
     if (this.trace) this.trace.stay = stay;
     return best.ev > stay * style.callMargin + style.callExtra ? best.action : pass;
   }
+}
+
+/** 一般型的進張張數 @param {Uint8Array} c @param {Table} t @param {number} s 現在的向聽 */
+function countOf(c, t, s) {
+  let n = 0;
+  for (let k = 0; k < 34; k++) if (t.left[k] && c[k] < 4) { c[k]++; if (standard(c, t.need) < s) n += t.left[k]; c[k]--; }
+  return n;
+}
+
+/** 摸到不會前進的數牌、換掉一張之後，進張最多會多幾張：乘上那張牌剩幾張，加起來 @param {Uint8Array} c @param {Table} t @param {number} s @param {number} out 剛打的牌種 @param {number} count 現在的進張 */
+function widen(c, t, s, out, count) {
+  let sum = 0;
+  for (let j = 0; j < 27; j++) {
+    const r = j % 9;
+    if (!t.left[j] || c[j] >= 4 || j === out || !(c[j] || (r && c[j - 1]) || (r > 1 && c[j - 2]) || (r < 8 && c[j + 1]) || (r < 7 && c[j + 2]))) continue;
+    c[j]++;
+    if (standard(c, t.need) >= s) {
+      let best = count;
+      for (let d = 0; d < 34; d++) if (c[d] && d !== j) { c[d]--; if (standard(c, t.need) === s) best = Math.max(best, countOf(c, t, s)); c[d]++; }
+      sum += t.left[j] * (best - count);
+    }
+    c[j]--;
+  }
+  return sum;
 }
 
 /** 隨便打：測試用 */

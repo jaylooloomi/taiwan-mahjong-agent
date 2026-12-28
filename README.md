@@ -38,10 +38,6 @@
 
 <img src="docs/images/menu-zh.webp" width="860" alt="選單：選遊戲、選帳號、選越大越大或只打最小，按開始">
 
-<img src="docs/media/table-demo.gif" width="860" alt="神來也麻將的代打 AI 辨識手牌、選擇並打出北風。明星三缺一尚未支援自動打牌。本機練習沙盒中，代打與三家電腦輪流出牌。">
-
-<sub>3D 流程示意｜神來也麻將只操作自己的座位。練習沙盒開啟代打後，四家都由電腦出牌。</sub>
-
 - **帳號跟著遊戲**：每款遊戲可以存好幾個帳號，各登入一次就好。程式不碰、也不存你的帳號密碼。
 - **沒錢自動換**：這個帳號沒有進得去的桌，就記下「今天沒錢了」、關掉視窗，換下一個接著打；還沒登入的會跳過，沒有帳號可以換就回到選單。
 - **賺夠就收工**：在選單設「每天賺多少收工」，跟當天第一局開始時比，賺到了、打完那一將就停。
@@ -105,6 +101,8 @@ node scripts/live.js --site godcome --stop
 
 雙擊 `index.html` 就能打台灣十六張，雙擊 `riichi.html` 就能打四人日本麻將，不用安裝、不用連網。日麻可以選對手打法，也可以打開打牌建議。
 
+日麻的打法有兩種，對手和「代打、建議用」可以分開選：**規則型**是我們自己寫、自主調整的打法（調整時拿 Mortal 的選擇當參考，沒有用它的程式或模型），預設用這種；**模型版**是第三方訓練的類神經網路 [Mortal-S42](https://huggingface.co/haor/Mortal-S42)（Apache-2.0），比較強，但只給分數、不說理由。模型檔約 60 MB，雙擊網頁檔讀不到，要用 `node scripts/open.js 日麻沙盒` 開；讀不到時會提示並改用規則型。
+
 | | |
 |---|---|
 | ![開局配牌完成後的牌桌](docs/images/table-overview.png) | ![自摸胡牌的結算面板](docs/images/win-settlement.png) |
@@ -128,6 +126,9 @@ node scripts/live.js --site godcome --stop
 | 選單、帳號、所有選項 | [docs/screen-assist.md](docs/screen-assist.md) |
 | 沙盒怎麼玩、API、模擬指令 | [docs/sandbox.md](docs/sandbox.md)、[日麻沙盒](docs/riichi-sandbox.md) |
 | 打法成績與比較 | [docs/strength.md](docs/strength.md) |
+| 日麻模型版（第三方模型、授權） | [models/mortal-s42](models/mortal-s42/README.md) |
+| 日麻打法排名與數據 | [docs/riichi-ranking.md](docs/riichi-ranking.md) |
+| 日麻規則打法的改進實驗 | [docs/riichi-experiments.md](docs/riichi-experiments.md) |
 | 每一次打法實驗 | [docs/bot-research.md](docs/bot-research.md) |
 | 架構與加新網站 | [docs/refactor.md](docs/refactor.md) |
 | 台灣十六張規則 | [docs/rules.md](docs/rules.md) |
