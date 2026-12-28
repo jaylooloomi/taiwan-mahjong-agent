@@ -224,6 +224,18 @@ test('只打最小的桌、清單照真的排（打得起的在最上面，下�
   assert.ok(!s.pressed.slice(first).some((p) => p.includes('捲')), s.pressed.join());
 });
 
+test('只打最小的桌：打得起的下面有很長一段鎖住的桌（2026-12-28 的清單）：捲過頭了要捲得回來，不能當成沒錢', async () => {
+  /** @type {[number, number, number][]} */
+  const locked = Array.from({ length: 40 }, (_, i) => [60000 + i, 20000, 1e6]);
+  for (const size of [4, 5]) for (const before of [0, 2, 6]) {
+    const all = /** @type {[number, number, number][]} */ ([...locked.slice(0, before), [500, 200, 1500], [300, 100, 1000], [100, 50, 0], [120, 60, 0], ...locked]);
+    const s = site({ coins: [3407], stakes: 'min', size, all, untilBroke: true });
+    await s.run(150000);
+    assert.equal(s.entered[0], '100/50', `size ${size} before ${before}：${s.pressed.join()}`);
+    assert.ok(!s.c.broke);
+  }
+});
+
 test('沒有打得起的桌：要換帳號時等一下還是沒有才結束，牌桌照打完；沒說要換就留在選桌頁', async () => {
   const poor = ALL.filter((t) => t[2] > 0);
   for (const stakes of ['max', 'min']) {
