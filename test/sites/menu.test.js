@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createAccounts } from '../../scripts/accounts.js';
+import { createAccounts, profileFor } from '../../scripts/accounts.js';
+import { coinsFile, createCoins } from '../../scripts/coins.js';
 import { canPlay, openMenu, pageOf, planOf, wantsMenu } from '../../scripts/menu.js';
 import { findSite, SITES } from '../../sites/list.js';
 
@@ -89,9 +90,11 @@ test('選單上的帳號：可以新增、改名，選了誰就用誰；沒有�
   assert.deepEqual(await post('account', { site: 'mingxing', id: '1', remove: true }), [200, { id: '1' }]);
   assert.deepEqual(await post('account', { site: 'mingxing', id: '2', remove: true }), [200, { id: '2' }]);
   assert.deepEqual([(await post('goal', { goal: 2000 }))[0], (await post('goal', { goal: -1 }))[0], (await post('goal', { goal: null }))[0], accounts.goal(), createAccounts({ base, usual: false }).goal()], [200, 400, 400, 2000, 2000], '每天賺多少收工會記得');
+  createCoins('godcome', coinsFile(base))(profileFor('godcome', '1', base), 5736);
   const shown = JSON.parse(/** @type {RegExpExecArray} */ (/ACCOUNTS = (\{.*\}), LANG = "ja", GOAL = 2000;/.exec(await (await fetch(menu.url)).text()))[1]);
   assert.deepEqual([shown.godcome, shown.mingxing, shown.majsoul].map((g) => g.list.map((/** @type {any} */ a) => a.name)), [['本尊', '小 號'], [], ['帳號 1']]);
   assert.deepEqual(shown.godcome.list.map((/** @type {any} */ a) => a.login), [false, true], '選單標得出誰要登入');
+  assert.deepEqual(shown.godcome.list.map((/** @type {any} */ a) => a.coins), [5736, null], '上次的寄幣；沒打過的沒有');
   assert.ok(!('sandbox' in shown) && !('riichisandbox' in shown), '不用登入的沒有帳號');
   assert.equal((await post('start', { site: 'godcome', mode: 'max', account: '9' }))[0], 400);
   const started = post('start', { site: 'godcome', mode: 'max', account: '2' }), { plan, reply } = await menu.chosen;

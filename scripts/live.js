@@ -29,6 +29,7 @@ import { lineOf } from '../src/live/describe.js';
 import { liveGame } from '../src/live/games.js';
 import { stakesText } from '../src/live/policies/g11-stakes.js';
 import { clickBan, rulesOf } from '../src/live/site-rules.js';
+import { createCoins } from './coins.js';
 import { createGoal } from './goal.js';
 import { BROKE, EARNED, USAGE, dataDir, lastStakes, lock, mayClick, parseArgs, pointer, reloader, running, saveStakes, sharedDir, startEntry, unlock } from './live-options.js';
 
@@ -174,9 +175,13 @@ if (!flat) controller.memory.stakes = lastStakes(DATA, Date.now());
 record(startEntry({ site, rules, stakes: flat ? null : opt.stakes }, Date.now()));
 if (opt.once) note('只打一桌，整桌結算後停止');
 note(`開始：${title}（${ban ? `只顯示建議：${ban}` : mode === 'click' ? '自動點擊' : mode === 'watch' ? '只顯示建議' : `有 ${path.relative('.', GO)} 才點，現在${existsSync(GO) ? '會點' : '不點'}`}；底台：${flat ? '這種麻將不分底台' : opt.stakes === 'max' ? '能打多大就打多大' : opt.stakes === 'min' ? '只打最小的桌' : `固定 ${stakesText(opt.stakes ?? rules)}`}）`);
+// 選單要顯示每個帳號上次的寄幣：連續兩次讀到一樣的才算（memory.purse）
+const saveCoins = createCoins(site), keepCoins = () => { if (!flat) safely(() => saveCoins(profile, controller.memory.purse)); };
+setInterval(keepCoins, 2000).unref();
 let ending = false;
 process.on('SIGINT', () => { if (ending) process.exit(1); ending = true; note('收到中斷：等不是輪到自己時結束（再按一次馬上結束）'); });
 await controller.run(() => ending || existsSync(STOP));
+keepCoins();
 rmSync(STOP, { force: true });
 note('結束');
 overlay?.close();
