@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { USUAL, createAccounts, dayOf, profileFor } from '../../scripts/accounts.js';
-import { STUCK, blocked, closeAll, closeGame, isMenu, sameProfile, signedIn, windowGone, windowsOf } from '../../scripts/enter.js';
+import { STUCK, blocked, closeAll, closeGame, gaveUp, isMenu, sameProfile, signedIn, windowGone, windowsOf } from '../../scripts/enter.js';
 import { SITES } from '../../sites/list.js';
 
 const base = mkdtempSync(path.join(tmpdir(), 'accounts-')), file = path.join(base, 'open-mahjong', 'accounts.json');
@@ -190,6 +190,17 @@ test('記得上次進遊戲的是哪個瀏覽器；變成要登入就忘掉', (t
   assert.deepEqual([of().pid('1'), of().needsLogin('1'), of().pid('9')], [1234, false, null]);
   a.setLogin('1', true);
   assert.deepEqual([of().pid('1'), of().needsLogin('1')], [null, true]);
+});
+
+test('等登入時把視窗都關掉：連續幾次看不到才算，選單不算', () => {
+  const quit = gaveUp(), menu = 'TAIWAN MAHJONG AGENT - Google Chrome', times = (/** @type {number} */ n, /** @type {string[]} */ t) => Array.from({ length: n }, () => quit(t)).at(-1);
+  assert.equal(times(20, []), false, '視窗還沒開出來');
+  assert.equal(quit(['神來也 - Google Chrome']), false);
+  assert.equal(times(4, []), false, '改開官網會空一下');
+  assert.equal(quit(['Google 帳戶 - Google Chrome']), false);
+  assert.equal(times(4, [menu]), false);
+  assert.equal(quit([menu]), true);
+  assert.match(readFileSync(new URL('../../scripts/open.js', import.meta.url), 'utf8'), /if \(found === 'closed'\) \{[\s\S]*?await goHome\(/);
 });
 
 test('使用者關掉遊戲視窗才算關了；切分頁、縮小、關了又重開都不算', async () => {

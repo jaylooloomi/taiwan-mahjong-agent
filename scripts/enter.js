@@ -13,6 +13,8 @@ const SIGN_IN = /google (帳戶|帳號|accounts?)|facebook|\bline\b|apple|sign i
 const TRIES = 3;
 /** 連續幾次看不到遊戲視窗才算關掉了 */
 const GONE = 3;
+/** 等登入時連續幾次看不到視窗才算使用者不登入了 */
+const LEFT = 5;
 
 /** 看過登入頁、現在回到官網了：就是登入完了。回傳的函式每次給現在的視窗標題，true 是該進遊戲了 @param {string|undefined} home 官網標題的開頭 */
 export function signedIn(home) {
@@ -46,6 +48,17 @@ export function blocked(play, home) {
   };
 }
 
+/**
+ * 等登入時，使用者把那個帳號的視窗都關掉了沒：看過視窗、之後連續 LEFT 次都沒有才算（改開官網時會空一下）。選單不算。
+ * 回傳的函式每次給那個帳號現在的視窗標題
+ */
+export function gaveUp() {
+  let seen = false, n = 0;
+  return (/** @type {string[]} */ titles) => {
+    if (titles.some((t) => !isMenu(t))) { seen = true; n = 0; return false; }
+    return seen && ++n >= LEFT;
+  };
+}
 /** 選單的視窗標題（三種語言） */
 export const isMenu = (/** @type {string} */ title) => title.replace(TAIL, '') === 'TAIWAN MAHJONG AGENT';
 
