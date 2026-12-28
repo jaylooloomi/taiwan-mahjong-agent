@@ -71,8 +71,8 @@ function afterReady(view, memory, banned, { now, pace = 1, isWin, autoDrop }) {
 
 /** 這麼多次捲之前、捲之後都看不到打得起的列（整頁都是暗的）：才當成捲到底了 */
 const BLANK = 8, BLANK_FAST = 5;
-/** 捲不動了：捲之後看到的跟捲之前一樣 @param {import('./memory.js').Scroll|null} last @param {string} rows @param {number} [blank] */
-const ended = (last, rows, blank = BLANK) => last != null && last.rows === rows && (rows !== '' || last.blank >= blank);
+/** 捲不動了：捲之後看到的跟捲之前一樣。換過方向後，要先捲回剛才那幾頁暗的才看得到打得起的，所以整頁暗的要多等一倍 @param {import('./memory.js').Scroll|null} last @param {string} rows @param {number} [blank] */
+const ended = (last, rows, blank = BLANK) => last != null && last.rows === rows && (rows !== '' || last.blank >= blank * (last.turns > 0 ? 2 : 1));
 /** 記下這次捲動 @param {import('./memory.js').Scroll|null} last @param {string} rows 捲之前看到哪幾列 @param {boolean} down @returns {import('./memory.js').Scroll} */
 export const scrolled = (last, rows, down) => ({
   rows, down,

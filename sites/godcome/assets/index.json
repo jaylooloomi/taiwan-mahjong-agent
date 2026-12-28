@@ -44,6 +44,7 @@
   "confirm": {"file":"glyphs/confirm.png","at":[378,645]},
   "shut": {"file":"glyphs/shut.png","at":[508,602]},
   "confirm-close-big": {"file":"glyphs/confirm-close-big.png","at":[334,666]},
+  "confirm-close-small": {"file":"glyphs/confirm-close-small.png","at":[354,582]},
   "reward-title": {"file":"glyphs/reward-title.png","at":[420,256]},
   "reward-first": {"file":"glyphs/reward-first.png","at":[566,256]},
   "reward-ok": {"file":"glyphs/reward-ok.png","at":[500,645]},

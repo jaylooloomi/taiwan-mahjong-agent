@@ -89,7 +89,7 @@ function findBuys(im) {
 }
 
 /** 不看鈕的顏色、直接找字的關閉鈕：字形樣板與說明 */
-const CLOSE_WORDS = /** @type {const} */ ([['confirm-close', '確認框按「確定關閉」'], ['got-it', '活動通知按「知道了」'], ['confirm', '領獎通知按「確認」'], ['shut', '免費補幣按「關閉」'], ['confirm-close-big', '確認框按「確定關閉」']]);
+const CLOSE_WORDS = /** @type {const} */ ([['confirm-close', '確認框按「確定關閉」'], ['got-it', '活動通知按「知道了」'], ['confirm', '領獎通知按「確認」'], ['shut', '免費補幣按「關閉」'], ['confirm-close-big', '確認框按「確定關閉」'], ['confirm-close-small', '確認框按「確定關閉」']]);
 /** 「確認」也可能是「確認購買」：另一顆真的是「馬上去」（領獎通知）才能按 */
 const BESIDE = /** @type {Record<string, 'go-now'|undefined>} */ ({ confirm: 'go-now' });
 /**
