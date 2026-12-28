@@ -15,9 +15,9 @@ const HAND = '1m 4m 7m 1p 4p 7p 1s 4s 7s E S W N P F C';
 
 /**
  * 假網站：大廳 → 選桌（清單一次看得到 size 列，可以捲；打不起的也占位置，但是暗的、讀不到）→ 打一將 → 結算。
- * @param {{coins:number[], stakes?:any, size?:number, wheel?:boolean, back?:boolean, bigger?:'works'|'dead', minCoins?:number, untilBroke?:boolean, ad?:boolean, blocked?:boolean, all?:[number, number, number][], start?:'lobby'|'pick', at?:number}} o start、at：一開始停在選桌頁、清單捲到第幾列；coins：每一將開始前的寄幣；bigger：結算頁有「玩大局」，按了有用或沒反應
+ * @param {{coins:number[], stakes?:any, size?:number, wheel?:boolean, back?:boolean, bigger?:'works'|'dead', minCoins?:number, untilBroke?:boolean, goal?:import('../../src/live/controller.js').Goal, ad?:boolean, blocked?:boolean, all?:[number, number, number][], start?:'lobby'|'pick', at?:number}} o start、at：一開始停在選桌頁、清單捲到第幾列；coins：每一將開始前的寄幣；bigger：結算頁有「玩大局」，按了有用或沒反應
  */
-function site({ coins, stakes, size = 9, wheel = true, back = true, bigger, minCoins, untilBroke, ad, blocked, all = ALL, start = 'lobby', at: from = 0 }) {
+function site({ coins, stakes, size = 9, wheel = true, back = true, bigger, minCoins, untilBroke, goal, ad, blocked, all = ALL, start = 'lobby', at: from = 0 }) {
   let where = /** @type {string} */ (start), top = from, match = 0, since = 0, playing = /** @type {number[]} */ ([]);
   /** @type {string[]} */
   const entered = [], pressed = [];
@@ -45,7 +45,7 @@ function site({ coins, stakes, size = 9, wheel = true, back = true, bigger, minC
   });
   if (wheel) fake.io.wheel = async (x, y, n) => { const next = Math.max(0, Math.min(all.length - size, top - n)); pressed.push(next === top ? '捲不動' : n < 0 ? '往下捲' : '往上捲'); top = next; };
   if (blocked) fake.adapter.defaults = { ...fake.adapter.defaults, low: 300 };
-  const c = createController({ adapter: fake.adapter, io: fake.io, options: { ...(stakes ? { stakes } : {}), ...(minCoins ? { minCoins } : {}), untilBroke } });
+  const c = createController({ adapter: fake.adapter, io: fake.io, options: { ...(stakes ? { stakes } : {}), ...(minCoins ? { minCoins } : {}), untilBroke, ...(goal ? { goal } : {}) } });
   return { fake, c, entered, pressed, go: (/** @type {string} */ to) => { where = to; }, run: (/** @type {number} */ ms) => runFor(c, fake, ms) };
 }
 
@@ -257,6 +257,24 @@ test('沒有打得起的桌：要換帳號時等一下還是沒有才結束，�
   const rich = site({ coins: [5000], size: 2, stakes: 'max', untilBroke: true });
   await rich.run(200000);
   assert.equal(rich.c.broke, false);
+});
+
+test('今天賺夠了就收工：跟第一局開始時比，打完那一將才停；沒賺夠一直打', async () => {
+  const goalOf = (/** @type {number|null} */ start) => ({ amount: 2000, start: () => start, begin(/** @type {number} */ coins) { if (start != null) return false; start = coins; return true; } });
+  for (const stakes of [undefined, 'min', 'max']) {
+    const s = site({ coins: [368, 2367, 2368], stakes, goal: goalOf(null), untilBroke: true });
+    await s.c.run(() => false);
+    // 結算頁看不到寄幣：會回大廳的（max、min）在那裡就知道夠了；直接再玩一局的要到下一桌才看得到
+    assert.equal(s.entered.length, stakes ? 2 : 3, `${stakes}：賺 1999 還要再打一將`);
+    assert.deepEqual([s.c.earned, s.c.broke], [true, false]);
+    assert.deepEqual(s.fake.log.filter((e) => e.t === 'goal').map((e) => /** @type {any} */ (e).coins), [[368, 2368]]);
+  }
+  const again = site({ coins: [2500], goal: goalOf(368) });
+  await again.c.run(() => false);
+  assert.deepEqual([again.c.earned, again.entered], [true, []], '同一天再開：不進桌');
+  const less = site({ coins: [368, 2000], goal: goalOf(null) });
+  await less.run(60000);
+  assert.ok(!less.c.earned && less.entered.length > 3);
 });
 
 test('卡在看不懂的活動頁：重新整理網頁回大廳接著打；只顯示建議時不動，一直沒用就不再試', async () => {

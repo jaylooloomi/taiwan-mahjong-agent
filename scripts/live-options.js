@@ -16,10 +16,11 @@ export const USAGE = `用法：node scripts/live.js --site godcome [選項]
   --stakes max     能打多大就打多大：選桌時挑打得起的最大桌，打完有「玩大局」就按，沒有就回去重新挑
   --stakes min     只打最小的桌（不到一圈的不算）；打完回去重新挑，不按「玩大局」
   --min-coins N    寄幣低於 N 就不再進下一桌
+  --goal N         今天賺到 N 就收工（跟今天第一局開始時的寄幣比；打完這一將才停），結束代碼是 4；0 是不限
   --ready-min N    聽的牌剩 N 張以上才按聽（沒寫就照網站的設定；神來也是 5）
   --no-overlay     不顯示提示框`;
 
-/** @typedef {{site:string, mode:'watch'|'click'|'go'|'stop', once?:boolean, untilBroke?:boolean, minCoins:number|undefined, readyMin?:number, stakes?:import('../src/live/table-state.js').StakesRule, overlay:boolean}} LiveOptions */
+/** @typedef {{site:string, mode:'watch'|'click'|'go'|'stop', once?:boolean, untilBroke?:boolean, minCoins:number|undefined, goal?:number, readyMin?:number, stakes?:import('../src/live/table-state.js').StakesRule, overlay:boolean}} LiveOptions */
 
 /** 打錯的參數要直接說，不能當作沒看到就開始打 @param {string[]} argv @returns {LiveOptions|{error:string}} */
 export function parseArgs(argv) {
@@ -37,6 +38,10 @@ export function parseArgs(argv) {
       const v = argv[++i];
       if (!/^\d+$/.test(v ?? '')) return { error: '--min-coins 後面要寫數字' };
       o.minCoins = Number(v);
+    } else if (k === '--goal') {
+      const v = argv[++i];
+      if (!/^\d{1,9}$/.test(v ?? '')) return { error: '--goal 後面要寫數字' };
+      o.goal = Number(v);
     } else if (k === '--ready-min') {
       const v = argv[++i];
       if (!/^[1-9]\d*$/.test(v ?? '')) return { error: '--ready-min 後面要寫 1 以上的數字' };
@@ -69,6 +74,8 @@ export function openArgs(argv, sites) {
 
 /** 沒有打得起的桌、換下一個帳號：live.js 的結束代碼 */
 export const BROKE = 3;
+/** 今天賺夠了、收工：live.js 的結束代碼 */
+export const EARNED = 4;
 
 /** 整台電腦共用：哪一支正在點這個網站（可能從別的 worktree 開的） @param {string} site */
 export const sharedDir = (site) => path.join(os.tmpdir(), `open-mahjong-live-${site}`);

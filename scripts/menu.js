@@ -45,7 +45,7 @@ const outOf = (sites, accounts) => (accounts ? sites.flatMap((s) => accounts.of(
 export function pageOf(sites, plays = canPlay, accounts) {
   const json = (/** @type {unknown} */ x) => JSON.stringify(x).replace(/</g, '\\u003c');
   const data = sites.map((s) => ({ id: s.id, name: s.names[0], icon: s.icon ?? null, modes: s.modes ?? false, next: s.next ?? false, riichi: s.riichi ?? false, plays: !s.solo && plays(s.id), local: s.url.startsWith('http://127.0.0.1') }));
-  return readFileSync(PAGE, 'utf8').replace('/*SITES*/[]', () => json(data)).replace('/*LANG*/null', () => json(accounts?.lang() ?? null)).replace('/*ACCOUNTS*/null', () => json(accounts ? Object.fromEntries(data.filter((s) => !s.local).map(({ id }) => [id, { list: accounts.of(id).all().map((a) => ({ id: a.id, name: a.name, out: accounts.of(id).isOut(a.id), login: accounts.of(id).needsLogin(a.id) })), last: accounts.of(id).last() }])) : null));
+  return readFileSync(PAGE, 'utf8').replace('/*SITES*/[]', () => json(data)).replace('/*LANG*/null', () => json(accounts?.lang() ?? null)).replace('/*GOAL*/0', () => json(accounts?.goal() ?? 0)).replace('/*ACCOUNTS*/null', () => json(accounts ? Object.fromEntries(data.filter((s) => !s.local).map(({ id }) => [id, { list: accounts.of(id).all().map((a) => ({ id: a.id, name: a.name, out: accounts.of(id).isOut(a.id), login: accounts.of(id).needsLogin(a.id) })), last: accounts.of(id).last() }])) : null));
 }
 
 /**
@@ -76,13 +76,14 @@ export async function openMenu({ sites, extra = [], accounts, minute = 60000 }) 
     if (req.method === 'GET' && req.url === key) { res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' }); res.end(pageOf(sites, canPlay, accounts)); return; }
     const art = req.method === 'GET' ? ART.find((name) => req.url === `${key}art/${name}.webp`) : null;
     if (art) { res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/webp' }); res.end(readFileSync(new URL(`./menu-art/${art}.webp`, import.meta.url))); return; }
-    if (req.method !== 'POST' || (req.url !== `${key}start` && !(accounts && (req.url === `${key}account` || req.url === `${key}lang`)))) { await send(404, { error: '找不到' }); return; }
+    if (req.method !== 'POST' || (req.url !== `${key}start` && !(accounts && (req.url === `${key}account` || req.url === `${key}lang` || req.url === `${key}goal`)))) { await send(404, { error: '找不到' }); return; }
     let text = '';
     for await (const part of req) { text += part; if (text.length > 1000) { await send(413, { error: '太長' }); return; } }
     /** @type {unknown} */
     let picked = null;
     try { picked = JSON.parse(text); } catch { /* 下面會說沒有這個遊戲 */ }
     if (accounts && req.url === `${key}lang`) { const ok = accounts.setLang(/** @type {any} */ (picked)?.lang); await send(ok ? 200 : 400, ok ? {} : { error: '沒有這種語言' }); return; }
+    if (accounts && req.url === `${key}goal`) { const ok = accounts.setGoal(/** @type {any} */ (picked)?.goal); await send(ok ? 200 : 400, ok ? {} : { error: '要寫 0 以上的整數', code: 'badGoal' }); return; }
     if (accounts && req.url === `${key}account`) {
       // 新增，有給 id 就是改名，remove 是刪掉；帳號跟著遊戲
       const { site, id, name, remove } = /** @type {{site?:unknown, id?:unknown, name?:unknown, remove?:unknown}} */ (picked ?? {}), game = sites.find((s) => s.id === site);

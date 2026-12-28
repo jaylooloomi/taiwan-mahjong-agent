@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { casesOf, imageOf } from '../../scripts/site-regress.js';
 import { createAdapter } from '../../sites/godcome/index.js';
 import { layout } from '../../sites/godcome/layout.js';
-import { findCancel, findCancelAuto, readBar } from '../../sites/godcome/readers/index.js';
+import { findCancel, findCancelAuto, findPopup, readBar } from '../../sites/godcome/readers/index.js';
 import { createController } from '../../src/live/controller.js';
 
 /** @typedef {import('../../src/vision/color.js').Image} Image */
@@ -101,6 +101,17 @@ test('鈕的位置寫著別的字，不能認成胡、槓或取消', () => {
   const moved = readBar(imageOf(SITE, { name: '', file: 'bar-win-pong.png', at, gray: true, swap: swap(win, kong), expect: {} }, layout.frame));
   assert.ok(!moved?.words?.kong && !moved?.words?.win, '胡搬到槓的位置：兩個都不認');
   assert.equal(findCancel(imageOf(SITE, { name: '', file: 'bar-chow-pong.png', at, gray: true, swap: [[902, 530], [80, 530], [90, 44]], expect: {} }, layout.frame)), null, '取消的位置寫著「吃」');
+});
+
+test('恭喜獲得：旁邊還有另一顆鈕、鈕上寫別的字，都不按', () => {
+  const cards = () => shot('popup-cards.png', {}, [300, 250]);
+  assert.ok(findPopup(cards())?.close);
+  /** 把一塊貼到別的地方 @param {Image} im @param {Image} from @param {[number, number, number, number]} box 左、上、寬、高 @param {[number, number]} to */
+  const paste = (im, from, [x, y, w, h], [tx, ty]) => { for (let v = 0; v < h; v++) im.data.set(from.data.slice(4 * ((y + v) * im.width + x), 4 * ((y + v) * im.width + x + w)), 4 * ((ty + v) * im.width + tx)); return im; };
+  for (const x of [210, 650]) assert.equal(findPopup(paste(cards(), cards(), [430, 627, 194, 66], [x, 627]))?.close ?? null, null, `另一顆在 ${x}`);
+  // 「確認」：第一個字一樣
+  const other = shot('popup-reward.png', {}, [300, 380]);
+  assert.equal(findPopup(paste(cards(), other, [408, 645, 30, 28], [528, 645]))?.close ?? null, null, '確認');
 });
 
 test('取消鈕按下去變暗（已經按了不要）：跟看顏色時一樣，當成沒有動作列', () => {

@@ -10,7 +10,7 @@
  *   node scripts/open.js 神來也                    開瀏覽器讓你登入，進到遊戲就自動接手（下面的選項也能接在後面）
  *   node scripts/live.js --site sandbox …          同一套主控，看本機沙盒的視窗（npm start 打開的那頁）
  *
- * 選項：--min-coins N 寄幣低於 N 就不再進下一桌；--no-overlay 不顯示提示框。同時只能跑一支（會點的，整台電腦只能有一支）。
+ * 選項：--min-coins N 寄幣低於 N 就不再進下一桌；--goal N 今天賺到 N 就收工；--no-overlay 不顯示提示框。同時只能跑一支（會點的，整台電腦只能有一支）。
  * 用 scripts/open.js 開的視窗，整個蓋住也照常打。平常的瀏覽器視窗被整個蓋住時會停止更新，看到的是舊畫面，所以先不點。
  * 紀錄、截圖、樣板快取放在 repo 的 output/live/<網站>/（環境變數 MAJ_DATA 可以換地方）：
  *   <日期>.ndjson 一行一筆，給分析工具讀；live.log 同樣內容的中文版；shots/ 截圖（只留最新的）
@@ -22,14 +22,15 @@ import { encodePng } from '../platform/png.js';
 import { Overlay } from '../platform/windows/overlay.js';
 import { fitWindow } from '../platform/windows/resize.js';
 import { canvasShift, shiftDown } from '../platform/align.js';
-import { staysAwake } from '../platform/windows/browser.js';
+import { profileOf, staysAwake } from '../platform/windows/browser.js';
 import { Screen } from '../platform/windows/screen.js';
 import { createController } from '../src/live/controller.js';
 import { lineOf } from '../src/live/describe.js';
 import { liveGame } from '../src/live/games.js';
 import { stakesText } from '../src/live/policies/g11-stakes.js';
 import { clickBan, rulesOf } from '../src/live/site-rules.js';
-import { BROKE, USAGE, dataDir, lastStakes, lock, mayClick, parseArgs, pointer, reloader, running, saveStakes, sharedDir, startEntry, unlock } from './live-options.js';
+import { createGoal } from './goal.js';
+import { BROKE, EARNED, USAGE, dataDir, lastStakes, lock, mayClick, parseArgs, pointer, reloader, running, saveStakes, sharedDir, startEntry, unlock } from './live-options.js';
 
 const quit = (/** @type {string} */ text) => { console.error(text); process.exit(1); };
 const parsed = parseArgs(process.argv.slice(2)), opt = 'error' in parsed ? quit(`${parsed.error}\n${USAGE}`) : parsed, { site, mode } = opt;
@@ -97,6 +98,8 @@ const { title, width, height } = adapter.window, frame = width && height ? { wid
 let client = { x: 0, y: 0, w: 0, h: 0 }, area = client, hwnd = 0, placed = '', looked = 0, covered = 0;
 /** awake：這個視窗蓋住也照常更新；asked：問過的是哪個視窗；hidden：現在整個被蓋住，提示框先收起來，不要畫在別的視窗上 */
 let awake = false, asked = 0, hidden = false;
+/** 這個視窗的瀏覽器設定檔（就是哪個帳號）；還不知道是 undefined @type {string|null|undefined} */
+let profile;
 /** 遊戲畫面比平常高幾像素（沒有書籤列）；看不出來時沿用上次的 */
 let lift = 0;
 /** 同一種截圖上次存的時間 @type {Map<string, number>} */
@@ -115,7 +118,7 @@ const ban = clickBan(adapter), rules = rulesOf(adapter.rules, adapter.game), fla
 async function lookAround() {
   if (Date.now() - looked < LOOK_EVERY) return;
   looked = Date.now();
-  if (asked !== hwnd) { asked = hwnd; awake = staysAwake(await screen.argsOf(hwnd).catch(() => '')); note(awake ? '這個視窗整個蓋住也能打（不要縮到最小）' : '這個視窗整個蓋住會停止更新，請留一部分露在外面；要蓋住也能打，請用 scripts/open.js 開遊戲'); }
+  if (asked !== hwnd) { asked = hwnd; const line = await screen.argsOf(hwnd).catch(() => ''); profile = line ? profileOf(line) : undefined; awake = staysAwake(line); note(awake ? '這個視窗整個蓋住也能打（不要縮到最小）' : '這個視窗整個蓋住會停止更新，請留一部分露在外面；要蓋住也能打，請用 scripts/open.js 開遊戲'); }
   const seen = await screen.visible(hwnd, { x: client.x + area.x, y: client.y + area.y, w: area.w, h: area.h });
   if (!seen && !hidden && awake) void overlay?.clear();
   hidden = !seen;
@@ -166,7 +169,7 @@ const io = {
   },
 };
 
-const controller = createController({ adapter, io, rules, options: { once: opt.once, untilBroke: opt.untilBroke, ...(opt.minCoins == null ? {} : { minCoins: opt.minCoins }), ...(opt.stakes == null ? {} : { stakes: opt.stakes }), ...(opt.readyMin == null ? {} : { readyMin: opt.readyMin }) } });
+const controller = createController({ adapter, io, rules, options: { once: opt.once, untilBroke: opt.untilBroke, ...(opt.minCoins == null ? {} : { minCoins: opt.minCoins }), ...(opt.stakes == null ? {} : { stakes: opt.stakes }), ...(opt.readyMin == null ? {} : { readyMin: opt.readyMin }), ...(opt.goal ? { goal: createGoal({ amount: opt.goal, site, profile: () => profile }) } : {}) } });
 if (!flat) controller.memory.stakes = lastStakes(DATA, Date.now());
 record(startEntry({ site, rules, stakes: flat ? null : opt.stakes }, Date.now()));
 if (opt.once) note('只打一桌，整桌結算後停止');
@@ -179,4 +182,4 @@ note('結束');
 overlay?.close();
 screen.close();
 await adapter.close();
-process.exit(controller.broke ? BROKE : 0);
+process.exit(controller.earned ? EARNED : controller.broke ? BROKE : 0);

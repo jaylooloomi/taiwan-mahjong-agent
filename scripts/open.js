@@ -21,7 +21,7 @@ import { Screen } from '../platform/windows/screen.js';
 import { SITES } from '../sites/list.js';
 import { createAccounts, profileFor } from './accounts.js';
 import { blocked, closeAll, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
-import { BROKE, openArgs, running, sharedDir } from './live-options.js';
+import { BROKE, EARNED, openArgs, running, sharedDir } from './live-options.js';
 import { openMenu, wantsMenu } from './menu.js';
 
 /** 等使用者登入、進到遊戲最多等多久；多久看一次 */
@@ -160,6 +160,8 @@ async function play(more) {
 let now = open.hwnd && !local ? accounts.all().find((a) => sameProfile(profileFor(site.id, a.id), open.at))?.id ?? null : account;
 /** 沒錢了要不要關掉、換帳號：平常用的瀏覽器不替使用者關 */
 const rotate = now != null && profileFor(site.id, now) != null && !local && !args.includes('--watch') && !args.includes('--once');
+/** 每天賺多少就收工（選單上設的）；指令列另外寫的優先 */
+const goal = site.modes && book.goal() && !args.includes('--goal') ? ['--goal', String(book.goal())] : [];
 /** 這次輪過的 @type {Set<string|null>} */
 const done = new Set();
 for (let first = true; ; first = false) {
@@ -172,8 +174,9 @@ for (let first = true; ; first = false) {
     // 選單已經沒用了（伺服器關了，重新整理會連不上）：順手關掉。使用者換到別的分頁就不會是這個標題
     if (first && 'reply' in plan) { const eyes = new Screen(); try { for (const w of await windowsOf(eyes, home)) if (isMenu(w.title)) await eyes.closeWindow(w.hwnd).catch(() => {}); } finally { eyes.close(); } }
     console.log(`看到遊戲視窗，開始${now && !local ? `（${nameOf(now)}）` : ''}`);
-    const code = await play(rotate ? ['--until-broke'] : []);
+    const code = await play([...goal, ...(rotate ? ['--until-broke'] : [])]);
     if (code === CLOSED) await goHome('遊戲視窗關掉了');
+    if (code === EARNED) { console.log('今天賺夠了，收工：不換帳號，遊戲視窗留著。還要打就把選單上的「每天賺多少收工」改大，或改成 0（不限）'); process.exit(0); }
     if (code !== BROKE || !now) process.exit(code);
     accounts.runOut(now);
     console.log(`「${nameOf(now)}」今天沒錢了，關掉它的視窗`);
