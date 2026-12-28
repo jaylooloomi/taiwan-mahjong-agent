@@ -24,6 +24,10 @@
 - commit 訊息結尾：`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 - PR 內文結尾：`🤖 Generated with [Claude Code](https://claude.com/claude-code)`
 - PR 開在 `jaylooloomi/taiwan-mahjong-agent`，base 是 `main`。
+- **提交和合併一律用隱藏信箱**，不要讓使用者的真實信箱進到公開紀錄：
+  - 提交前確認 `git config user.email` 是 `17151884+jaylooloomi@users.noreply.github.com`。
+  - 合併用 `gh pr merge <編號> --merge --author-email 17151884+jaylooloomi@users.noreply.github.com`；不能指定信箱的工具不要拿來合併。
+  - 合併後看 `git fetch && git log -1 --format=%ae origin/main`，不是隱藏信箱就告訴使用者。
 
 ## 開啟遊戲
 - 使用者說「開始玩」「開啟遊戲」，沒說是哪個遊戲或打多大：在背景跑 `node scripts/open.js`，會開選單讓使用者選遊戲（神來也、明星三缺一、沙盒、日麻沙盒，和幾款還沒支援的日本麻將）和模式（越大越大、只打最小）。
