@@ -41,18 +41,18 @@ const QUIET = 30;
 /** 今天沒錢了的帳號（換日之後那一頁要跟著變） @param {readonly SiteEntry[]} sites @param {Accounts} [accounts] */
 const outOf = (sites, accounts) => (accounts ? sites.flatMap((s) => accounts.of(s.id).all().filter((a) => accounts.of(s.id).isOut(a.id)).map((a) => `${s.id}/${a.id}`)) : []);
 
-/** 選單頁 @param {readonly SiteEntry[]} sites @param {(id:string) => boolean} [plays] @param {Accounts} [accounts] */
-export function pageOf(sites, plays = canPlay, accounts) {
+/** 選單頁 @param {readonly SiteEntry[]} sites @param {(id:string) => boolean} [plays] @param {Accounts} [accounts] @param {readonly string[]} [signed] 確定還登入著的（遊戲/帳號） */
+export function pageOf(sites, plays = canPlay, accounts, signed = []) {
   const json = (/** @type {unknown} */ x) => JSON.stringify(x).replace(/</g, '\\u003c');
   const data = sites.map((s) => ({ id: s.id, name: s.names[0], icon: s.icon ?? null, modes: s.modes ?? false, next: s.next ?? false, riichi: s.riichi ?? false, plays: !s.solo && plays(s.id), local: s.url.startsWith('http://127.0.0.1') }));
-  return readFileSync(PAGE, 'utf8').replace('/*SITES*/[]', () => json(data)).replace('/*LANG*/null', () => json(accounts?.lang() ?? null)).replace('/*GOAL*/0', () => json(accounts?.goal() ?? 0)).replace('/*ACCOUNTS*/null', () => json(accounts ? Object.fromEntries(data.filter((s) => !s.local).map(({ id }) => [id, { list: accounts.of(id).all().map((a) => ({ id: a.id, name: a.name, out: accounts.of(id).isOut(a.id), login: accounts.of(id).needsLogin(a.id), coins: accounts.of(id).coins(a.id) })), last: accounts.of(id).last() }])) : null));
+  return readFileSync(PAGE, 'utf8').replace('/*SITES*/[]', () => json(data)).replace('/*LANG*/null', () => json(accounts?.lang() ?? null)).replace('/*GOAL*/0', () => json(accounts?.goal() ?? 0)).replace('/*ACCOUNTS*/null', () => json(accounts ? Object.fromEntries(data.filter((s) => !s.local).map(({ id }) => [id, { list: accounts.of(id).all().map((a) => ({ id: a.id, name: a.name, out: accounts.of(id).isOut(a.id), login: accounts.of(id).needsLogin(a.id), coins: accounts.of(id).coins(a.id), signed: signed.includes(`${id}/${a.id}`) })), last: accounts.of(id).last() }])) : null));
 }
 
 /**
  * 開選單。chosen 等到使用者按開始；準備好之後用 reply 告訴那一頁接著去哪，選單就關掉。left：選單那一頁關掉很久了（開著的時候每分鐘會來問一次）。
- * @param {{sites:readonly SiteEntry[], extra?:string[], accounts?:Accounts, minute?:number}} o @returns {Promise<{url:string, left:Promise<null>, chosen:Promise<{plan:Plan, reply:(r:Reply) => Promise<void>}>, close:() => void}|{error:string}>}
+ * @param {{sites:readonly SiteEntry[], extra?:string[], accounts?:Accounts, signed?:readonly string[], minute?:number}} o @returns {Promise<{url:string, left:Promise<null>, chosen:Promise<{plan:Plan, reply:(r:Reply) => Promise<void>}>, close:() => void}|{error:string}>}
  */
-export async function openMenu({ sites, extra = [], accounts, minute = 60000 }) {
+export async function openMenu({ sites, extra = [], accounts, signed = [], minute = 60000 }) {
   // 選項寫錯要先說，不要等選完才說
   const checked = parseArgs(['--site', 'x', ...extra]);
   if ('error' in checked) return checked;
@@ -73,7 +73,7 @@ export async function openMenu({ sites, extra = [], accounts, minute = 60000 }) 
     const send = (/** @type {number} */ code, /** @type {unknown} */ body) => new Promise((done) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', Connection: 'close' }); res.end(JSON.stringify(body), () => done(undefined)); });
     if (req.url?.startsWith(key)) quiet = 0;
     if (req.method === 'GET' && req.url === `${key}out`) { await send(200, outOf(sites, accounts)); return; }
-    if (req.method === 'GET' && req.url === key) { res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' }); res.end(pageOf(sites, canPlay, accounts)); return; }
+    if (req.method === 'GET' && req.url === key) { res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' }); res.end(pageOf(sites, canPlay, accounts, signed)); return; }
     const art = req.method === 'GET' ? ART.find((name) => req.url === `${key}art/${name}.webp`) : null;
     if (art) { res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/webp' }); res.end(readFileSync(new URL(`./menu-art/${art}.webp`, import.meta.url))); return; }
     if (req.method !== 'POST' || (req.url !== `${key}start` && !(accounts && (req.url === `${key}account` || req.url === `${key}lang` || req.url === `${key}goal`)))) { await send(404, { error: '找不到' }); return; }

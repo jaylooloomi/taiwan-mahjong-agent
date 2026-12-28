@@ -75,7 +75,7 @@ test('open.js 沒說網站時走選單，選完用同一個視窗去遊戲', () 
 });
 
 test('選單上的帳號：可以新增、改名，選了誰就用誰；沒有的帳號不收', async (t) => {
-  const base = mkdtempSync(path.join(tmpdir(), 'acc-')), accounts = createAccounts({ base, usual: false }), menu = await openMenu({ sites: SITES, accounts });
+  const base = mkdtempSync(path.join(tmpdir(), 'acc-')), accounts = createAccounts({ base, usual: false }), menu = await openMenu({ sites: SITES, accounts, signed: ['godcome/1'] });
   t.after(() => rmSync(base, { recursive: true, force: true }));
   assert.ok(!('error' in menu));
   t.after(menu.close);
@@ -94,6 +94,7 @@ test('選單上的帳號：可以新增、改名，選了誰就用誰；沒有�
   const shown = JSON.parse(/** @type {RegExpExecArray} */ (/ACCOUNTS = (\{.*\}), LANG = "ja", GOAL = 2000;/.exec(await (await fetch(menu.url)).text()))[1]);
   assert.deepEqual([shown.godcome, shown.mingxing, shown.majsoul].map((g) => g.list.map((/** @type {any} */ a) => a.name)), [['本尊', '小 號'], [], ['帳號 1']]);
   assert.deepEqual(shown.godcome.list.map((/** @type {any} */ a) => a.login), [false, true], '選單標得出誰要登入');
+  assert.deepEqual(shown.godcome.list.map((/** @type {any} */ a) => a.signed), [true, false], '確定還登入著的才標');
   assert.deepEqual(shown.godcome.list.map((/** @type {any} */ a) => a.coins), [5736, null], '上次的寄幣；沒打過的沒有');
   assert.ok(!('sandbox' in shown) && !('riichisandbox' in shown), '不用登入的沒有帳號');
   assert.equal((await post('start', { site: 'godcome', mode: 'max', account: '9' }))[0], 400);

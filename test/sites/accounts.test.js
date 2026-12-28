@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { USUAL, createAccounts, dayOf, profileFor } from '../../scripts/accounts.js';
-import { STUCK, blocked, closeAll, isMenu, sameProfile, signedIn, windowGone, windowsOf } from '../../scripts/enter.js';
+import { STUCK, blocked, closeAll, closeGame, isMenu, sameProfile, signedIn, windowGone, windowsOf } from '../../scripts/enter.js';
 import { SITES } from '../../sites/list.js';
 
 const base = mkdtempSync(path.join(tmpdir(), 'accounts-')), file = path.join(base, 'open-mahjong', 'accounts.json');
@@ -124,7 +124,7 @@ test('標題一直停在遊戲網址就是沒登入；載入慢、正在登入�
 
 test('換過去的帳號進了遊戲才記成上次用的', () => {
   const code = readFileSync(new URL('../../scripts/open.js', import.meta.url), 'utf8');
-  assert.match(code, /accounts\.setLogin\(now, false\); if \(!first\) accounts\.use\(now\);/);
+  assert.match(code, /accounts\.entered\(now, await browserOf\(now\)\); if \(!first\) accounts\.use\(now\);/);
   assert.match(code, /if \(!first\) return 'login';/);
   assert.match(code, /openWindow\(site\.play \?\? site\.url, profileFor\(site\.id, now\)\);/, '第一個帳號去官網登入，不影響後面換的');
 });
@@ -137,7 +137,7 @@ function fake(list) {
   return {
     killed, left: () => open.map((w) => w.hwnd),
     screen: {
-      windows: async () => open.map(({ hwnd, pid }) => ({ hwnd, pid, title: '' })),
+      windows: async () => open.map(({ hwnd, pid, title = '' }) => ({ hwnd, pid, title })),
       argsOf: async (/** @type {number} */ h) => open.find((w) => w.hwnd === h)?.line ?? '',
       closeWindow: async (/** @type {number} */ h) => { open = open.filter((w) => w.hwnd !== h || w.stuck); },
     },
@@ -165,6 +165,31 @@ test('換帳號時只關那個帳號的視窗；關不掉才結束程序；平�
   assert.equal(await closeAll(a.screen, null, a.o), false);
   assert.deepEqual(a.left(), [1, 4]);
   assert.deepEqual([sameProfile('C:\\A', 'C:\\A\\'), sameProfile(null, null), sameProfile(null, 'C:\\A')], [true, true, false]);
+});
+
+test('收工：選單開好才關遊戲，選單留著登入才在；關不掉也不結束程序；選單沒出現才整個關', async () => {
+  const one = 'C:\\x\\browser', w = (/** @type {number} */ hwnd, /** @type {string} */ title, stuck = false) => ({ hwnd, pid: 20, title, stuck, line: `"chrome.exe" --user-data-dir=${one} --no-first-run` });
+  const menu = w(3, 'TAIWAN MAHJONG AGENT - Google Chrome');
+  const a = fake([w(2, '神來也麻將'), menu]);
+  assert.equal(await closeGame(a.screen, one, a.o), true);
+  assert.deepEqual([a.left(), a.killed], [[3], []]);
+  const b = fake([w(2, '神來也麻將', true), menu]);
+  assert.equal(await closeGame(b.screen, one, b.o), false);
+  assert.deepEqual([b.left(), b.killed], [[2, 3], []]);
+  const c = fake([w(2, '神來也麻將')]);
+  assert.equal(await closeGame(c.screen, one, c.o), true);
+  assert.deepEqual(c.left(), []);
+  assert.equal(await closeGame(c.screen, null, c.o), false);
+});
+
+test('記得上次進遊戲的是哪個瀏覽器；變成要登入就忘掉', (t) => {
+  const base = mkdtempSync(path.join(tmpdir(), 'acc-')), of = () => createAccounts({ base, usual: false }).of('godcome');
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const a = of();
+  a.setLogin('1', true); a.entered('1', 1234);
+  assert.deepEqual([of().pid('1'), of().needsLogin('1'), of().pid('9')], [1234, false, null]);
+  a.setLogin('1', true);
+  assert.deepEqual([of().pid('1'), of().needsLogin('1')], [null, true]);
 });
 
 test('使用者關掉遊戲視窗才算關了；切分頁、縮小、關了又重開都不算', async () => {
