@@ -45,7 +45,7 @@ const outOf = (sites, accounts) => (accounts ? sites.flatMap((s) => accounts.of(
 export function pageOf(sites, plays = canPlay, accounts, signed = []) {
   const json = (/** @type {unknown} */ x) => JSON.stringify(x).replace(/</g, '\\u003c');
   const data = sites.map((s) => ({ id: s.id, name: s.names[0], icon: s.icon ?? null, modes: s.modes ?? false, next: s.next ?? false, riichi: s.riichi ?? false, plays: !s.solo && plays(s.id), local: s.url.startsWith('http://127.0.0.1') }));
-  return readFileSync(PAGE, 'utf8').replace('/*SITES*/[]', () => json(data)).replace('/*LANG*/null', () => json(accounts?.lang() ?? null)).replace('/*GOAL*/0', () => json(accounts?.goal() ?? 0)).replace('/*ACCOUNTS*/null', () => json(accounts ? Object.fromEntries(data.filter((s) => !s.local).map(({ id }) => [id, { list: accounts.of(id).all().map((a) => ({ id: a.id, name: a.name, out: accounts.of(id).isOut(a.id), login: accounts.of(id).needsLogin(a.id), coins: accounts.of(id).coins(a.id), signed: signed.includes(`${id}/${a.id}`) })), last: accounts.of(id).last() }])) : null));
+  return readFileSync(PAGE, 'utf8').replace('/*SITES*/[]', () => json(data)).replace('/*LANG*/null', () => json(accounts?.lang() ?? null)).replace('/*GOAL*/0', () => json(accounts?.goal() ?? 0)).replace('/*ACCOUNTS*/null', () => json(accounts ? Object.fromEntries(data.filter((s) => !s.local).map(({ id }) => [id, { list: accounts.of(id).all().map((a) => ({ id: a.id, name: a.name, out: accounts.of(id).isOut(a.id), login: accounts.of(id).needsLogin(a.id) && !accounts.of(id).google(a.id), coins: accounts.of(id).coins(a.id), signed: signed.includes(`${id}/${a.id}`) })), last: accounts.of(id).last() }])) : null));
 }
 
 /**

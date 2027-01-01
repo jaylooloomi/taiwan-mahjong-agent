@@ -12,6 +12,7 @@
  * 登入過的帳號會直接進遊戲。存了好幾個帳號時，這個帳號沒有打得起的桌就記下今天沒錢了、關掉視窗，換下一個接著打；當天不會再自動選到它。都換完了就回到選單。
  * 每天賺多少收工是每個帳號各算各的：這個帳號賺夠了也換下一個，今天已經賺夠的跳過。
  * 還沒登入的帳號不會自動換過去；登入過期了（網站跳出「需登入」）就記下來，自動換的跳過，使用者自己開的改開官網讓他登入。
+ * 用 Google 登入的帳號例外：瀏覽器的 Google 還登入著時，會自己開入口頁、按「開始遊戲」登入，自動換的也會換過去；Google 要選帳號或輸入密碼時就停下來等使用者。
  * 帳號、密碼只由使用者在瀏覽器裡輸入，這支程式不碰也不記。
  */
 import { spawn } from 'node:child_process';
@@ -21,7 +22,7 @@ import { openWindow, profileOf } from '../platform/windows/browser.js';
 import { Screen } from '../platform/windows/screen.js';
 import { SITES } from '../sites/list.js';
 import { createAccounts, profileFor } from './accounts.js';
-import { blocked, closeAll, closeGame, gaveUp, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
+import { blocked, closeAll, closeGame, gaveUp, googleLogin, isMenu, sameProfile, signedIn, startButton, windowGone, windowsOf } from './enter.js';
 import { reached } from './goal.js';
 import { BROKE, EARNED, openArgs, running, sharedDir } from './live-options.js';
 import { openMenu, wantsMenu } from './menu.js';
@@ -95,7 +96,13 @@ if (site.solo || !existsSync(here(`../sites/${site.id}/index.js`))) {
   process.exit(0);
 }
 
-const screen = new Screen(), find = () => screen.pickWindow(site.title), page = accounts.needsLogin(account) ? site.url : site.play ?? site.url;
+/** 能不能自己登入：用 Google 登入的帳號 @param {string|null} id */
+const canLogin = (id) => Boolean(id && site.google && accounts.google(id));
+/** 登入還在嗎：上次進遊戲的那個瀏覽器還開著。都關掉了登入就沒了，直接去登入，不用先撞到「需登入」 @param {string} id */
+const stillIn = async (id) => { const pid = accounts.pid(id); return pid != null && !accounts.needsLogin(id) && pid === await browserOf(id); };
+/** 這個帳號從哪一頁開始 @param {string} id */
+const pageOf = async (id) => (canLogin(id) && !await stillIn(id) ? /** @type {{url:string}} */ (site.google).url : accounts.needsLogin(id) ? site.url : site.play ?? site.url);
+const screen = new Screen(), find = () => screen.pickWindow(site.title), page = await pageOf(account);
 const pid = running(sharedDir(site.id)), local = site.url.startsWith('http://127.0.0.1');
 const nameOf = (/** @type {string} */ id) => accounts.all().find((a) => a.id === id)?.name;
 /** 開著的遊戲視窗，和它是不是別的帳號的（沒經過選單就沒有指定帳號，開著哪個就接哪個） */
@@ -129,16 +136,40 @@ process.on('SIGINT', () => { if (halted) process.exit(1); halted = true; });
  */
 async function arrive(at, first) {
   const eyes = new Screen(), back = signedIn(site.home), quit = gaveUp(), known = new Map();
-  let shut = blocked(site.play, site.home);
+  let shut = blocked(site.play, site.home), auto = at && site.google && canLogin(now) ? googleLogin(site.google, site.home) : null;
+  let tried = false;
   try {
     for (const until = Date.now() + (first ? PATIENCE : NEXT); Date.now() < until && !halted; await sleep(EVERY)) {
       if (await eyes.pickWindow(site.title)) return 'game';
       if (!site.play) continue;
-      const titles = (await windowsOf(eyes, at, known)).map((w) => w.title);
+      const wins = await windowsOf(eyes, at, known), titles = wins.map((w) => w.title);
       if (at && quit(titles)) return 'closed';
+      // 在 Google 入口頁出現過：記下來，下次自己登入
+      if (now && site.google && titles.some((t) => t.startsWith(/** @type {{title:string}} */ (site.google).title))) accounts.setGoogle(now);
+      const step = auto?.(titles, Date.now()) ?? null;
+      if (step === 'press') {
+        const w = wins.find((x) => x.title.startsWith(/** @type {{title:string}} */ (site.google).title)), spot = w && startButton((await eyes.captureWindow(w.hwnd)).img);
+        if (w && spot) { console.log('自動登入：按「開始遊戲」'); await eyes.click(w.hwnd, spot.x, spot.y, w.title.slice(0, 6)).catch(() => {}); }
+      }
+      if (step === 'in') { auto = null; console.log('自動登入好了，進遊戲'); openWindow(site.play, at); continue; }
+      if (step === 'ask' || step === 'fail') {
+        auto = null;
+        console.log(step === 'ask' ? 'Google 要你自己選帳號或輸入密碼，請在視窗裡登入' : '自動登入沒有成功，請自己登入');
+        if (now) accounts.setLogin(now, true);
+        if (!first) return 'login';
+      }
       if (back(titles)) { console.log('登入好了，進遊戲'); openWindow(site.play, at); }
       if (!shut(titles, Date.now())) continue;
       if (now) accounts.setLogin(now, true);
+      if (auto && !tried && site.google) {
+        tried = true;
+        console.log('登入不在了：用 Google 自動登入');
+        await closeAll(eyes, at, { sleep });
+        openWindow(site.google.url, at);
+        auto = googleLogin(site.google, site.home);
+        shut = blocked(site.play, site.home);
+        continue;
+      }
       if (!first) return 'login';
       // 對話框擋著的視窗沒有用了：關掉（平常用的瀏覽器不關），改開官網
       console.log('這個帳號還沒登入（或登入過期了）：改開官網，請登入；登入後沒有自動進遊戲，就按一次「開始遊戲」');
@@ -172,6 +203,8 @@ async function dropOldMenu() {
 /** 打到結束；使用者自己把遊戲視窗關掉就停下來（CLOSED） @param {string[]} more */
 async function play(more) {
   const eyes = new Screen(), gone = windowGone(() => eyes.windows(), () => eyes.pickWindow(site.title));
+  // 先記住是哪個視窗：一開始打就馬上關掉的也要認得出來
+  await gone().catch(() => false);
   let over = false, closed = false, kill = () => {};
   const code = run('live.js', [...args, ...more], (k) => { kill = k; }).finally(() => { over = true; });
   while (!over) {
@@ -235,6 +268,6 @@ for (let first = true; ; first = false) {
   }
   now = next;
   console.log(`換「${nameOf(now)}」接著打`);
-  // 會自動換過去的都是登入過的：直接進遊戲（page 是第一個帳號的，它可能要先去官網登入）
-  openWindow(site.play ?? site.url, profileFor(site.id, now));
+  // 登入還在就直接進遊戲；不在了、用 Google 登入的先去登入
+  openWindow(await pageOf(now), profileFor(site.id, now));
 }

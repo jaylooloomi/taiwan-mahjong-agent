@@ -126,7 +126,7 @@ test('換過去的帳號進了遊戲才記成上次用的', () => {
   const code = readFileSync(new URL('../../scripts/open.js', import.meta.url), 'utf8');
   assert.match(code, /accounts\.entered\(now, await browserOf\(now\)\); if \(!first\) accounts\.use\(now\);/);
   assert.match(code, /if \(!first\) return 'login';/);
-  assert.match(code, /openWindow\(site\.play \?\? site\.url, profileFor\(site\.id, now\)\);/, '第一個帳號去官網登入，不影響後面換的');
+  assert.match(code, /openWindow\(await pageOf\(now\), profileFor\(site\.id, now\)\);/, '換過去的照自己的登入狀態決定從哪一頁開始');
 });
 
 /** 假的視窗：stuck 的關不掉 @param {{hwnd:number, pid:number, line:string, stuck?:boolean}[]} list */

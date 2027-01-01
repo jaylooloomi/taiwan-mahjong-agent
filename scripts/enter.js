@@ -29,6 +29,45 @@ export function signedIn(home) {
   };
 }
 
+/** 自動登入：按一次等多久、最多按幾次；整個最多等多久 */
+const PRESS = 8000, PRESSES = 3, LIMIT = 60000;
+/**
+ * 用 Google 自動登入走到哪了。回傳的函式每次給那個帳號現在的視窗標題和時間：
+ * 'press' 在入口頁，該按「開始遊戲」；'in' 回到官網，登入好了；'ask' Google 要使用者自己選帳號、輸入密碼；'fail' 太久沒成功。'in'、'ask'、'fail' 之後就不用再問了。
+ * @param {{title:string}} google @param {string|undefined} home 官網標題的開頭
+ */
+export function googleLogin(google, home) {
+  /** @type {number|null} */
+  let since = null;
+  let at = -Infinity, n = 0;
+  return (/** @type {string[]} */ titles, /** @type {number} */ now) => {
+    const own = titles.map((t) => t.replace(TAIL, '')).filter((t) => !isMenu(t));
+    if (own.some((t) => t.startsWith(google.title))) since ??= now;
+    if (n && home && own.some((t) => t.startsWith(home))) return 'in';
+    if (own.some((t) => SIGN_IN.test(t))) return 'ask';
+    if (since != null && now - since >= LIMIT) return 'fail';
+    if (!own.some((t) => t.startsWith(google.title)) || n >= PRESSES || now - at < PRESS) return null;
+    // 剛開好的那一頁先等它畫完
+    if (at === -Infinity) { at = now - PRESS + 2000; return null; }
+    at = now; n++;
+    return 'press';
+  };
+}
+/** 入口頁的「開始遊戲」鈕在哪（整頁最長的一條亮黃色是它的上緣）；找不到回 null，不亂點 @param {{width:number, height:number, data:Uint8Array|Uint8ClampedArray}} img @returns {{x:number, y:number}|null} */
+export function startButton({ width, height, data }) {
+  let best = { n: 0, x: 0, y: 0 };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0, n = 0; x <= width; x++) {
+      const i = (y * width + x) * 4;
+      if (x < width && data[i] > 245 && data[i + 1] > 240 && data[i + 2] > 30 && data[i + 2] < 150) { n++; continue; }
+      if (n > best.n) best = { n, x: x - n, y };
+      n = 0;
+    }
+  }
+  // 太短的是別的圖；鈕的寬大約是高的三倍
+  return best.n < width * 0.15 ? null : { x: Math.round(best.x + best.n / 2), y: Math.round(best.y + best.n * 0.15) };
+}
+
 /** 標題一直停在遊戲網址多久，就當作沒登入：網站跳出「需登入」的對話框擋著，網頁載不完，Chrome 就拿網址當標題。留一點時間給網路慢的時候 */
 export const STUCK = 15000;
 /**
