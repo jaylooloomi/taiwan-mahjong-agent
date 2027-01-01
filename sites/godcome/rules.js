@@ -32,5 +32,6 @@ export const stableFrames = Object.freeze({ claim: 1, turn: 2 });
  * readyMin：聽的牌剩 5 張以上才按聽（使用者決定：4 張以下先不按，才有機會轉成聽更多張）。
  * foldDraws：剩餘張數 ÷ 4 < 還差幾張才聽牌，就不吃碰、只打安全牌（使用者決定：摸不到了就專心不放槍）。
  * low：寄幣低於 300 就不能玩（使用者確認），直接當作沒錢
+ * smallest：最小的整圈桌；通常在選桌清單最上面（使用者確認），只打最小時直接找它
  */
-export const defaults = Object.freeze({ autoClick: true, timing, stableFrames, minCoins: 0, readyMin: 5, foldDraws: 1, low: 300 });
+export const defaults = Object.freeze({ autoClick: true, timing, stableFrames, minCoins: 0, readyMin: 5, foldDraws: 1, low: 300, smallest: Object.freeze({ base: 100, perTai: 50 }) });

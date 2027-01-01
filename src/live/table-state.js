@@ -97,7 +97,7 @@ export const RIICHI_FIELDS = Object.freeze(['dora', 'points', 'honba', 'deposits
  * @property {{x:number, y:number, w:number, h:number}} [overlay]  浮層蓋住的範圍（沒寫就是整個視窗）
  * @property {string} [game]  哪一種麻將（live/games.js 登記的）；不寫就是台灣麻將
  * @property {Partial<Omit<import('../core/taiwan/rules.js').Rules, 'tai'>> & {tai?: Partial<import('../core/taiwan/rules.js').Rules['tai']>}} rules  交給 createRules()（見 site-rules.js）。底台、留牌、圈數、最後幾張不能吃碰、能不能槓上家的牌、吃碰後能不能槓、吃碰後不能打哪張、能不能報聽會影響合法動作；feePercent 只寫進紀錄；過水看畫面上亮哪些鈕就知道，台數電腦打法不看
- * @property {{autoClick:boolean, timing:Timing, stableFrames:{claim:number, turn:number}, minCoins:number, watch?:boolean, readyMin?:number, foldDraws?:number, low?:number, autoDrop?:boolean}} defaults  autoDrop：報聽之後網站會自己把摸到的打掉；watch：整張牌桌一次讀完、不費時的網站，每張截圖都讀全部並交給電腦記牌（誰吃了誰的牌、哪張是報聽時打的）；readyMin：聽的牌剩幾張以上才按聽；foldDraws：剩下能摸的次數 × 此值不夠摸到聽牌，就不吃碰、只打安全牌（沒寫就照電腦打法）；low：寄幣比這個少就不能玩，直接當作沒錢（沒寫就是 0 才算）
+ * @property {{autoClick:boolean, timing:Timing, stableFrames:{claim:number, turn:number}, minCoins:number, watch?:boolean, readyMin?:number, foldDraws?:number, low?:number, smallest?:Stakes, autoDrop?:boolean}} defaults  autoDrop：報聽之後網站會自己把摸到的打掉；watch：整張牌桌一次讀完、不費時的網站，每張截圖都讀全部並交給電腦記牌（誰吃了誰的牌、哪張是報聽時打的）；readyMin：聽的牌剩幾張以上才按聽；foldDraws：剩下能摸的次數 × 此值不夠摸到聽牌，就不吃碰、只打安全牌（沒寫就照電腦打法）；low：寄幣比這個少就不能玩，直接當作沒錢（沒寫就是 0 才算）
  * @property {(im:Image, want:readonly Field[]) => Promise<TableState>} read  只讀 want 指定的欄位；at 由主控填
  * @property {(intent:Intent, state:TableState) => Click[]|null} locate  找不到回 null，不可以回猜的位置
  * @property {() => Promise<void>|void} close

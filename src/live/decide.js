@@ -85,7 +85,7 @@ export const scrolled = (last, rows, down) => ({
 
 /** 比較大的桌：先比每台、再比底 @param {import('./table-state.js').Stakes} a @param {import('./table-state.js').Stakes} b */
 const bigger = (a, b) => (a.perTai - b.perTai || a.base - b.base) > 0;
-/** 選桌頁：有要的那一桌就進，沒有就捲動清單找，捲不動了就換方向，兩頭都找過就停。要最大的桌時從最上面看起（重開程式時清單可能停在中間）；要最小的桌時第一次先捲到最下面看完整份（打得起的可能在最上面、也可能在最下面），之後記得是哪一桌就直接進 @param {View} view @param {Memory} memory @param {import('./policies/index.js').Settings} settings @returns {Intent} */
+/** 選桌頁：有要的那一桌就進，沒有就捲動清單找，捲不動了就換方向，兩頭都找過就停。要最大的桌時從最上面看起（重開程式時清單可能停在中間）；要最小的桌時第一次先捲到最下面看完整份（打得起的可能在最上面、也可能在最下面），之後記得是哪一桌（網站寫了 defaults.smallest 就一開始就知道）就直接進；看不到時它多半在最上面，先往上捲，到頂還沒有才往下 @param {View} view @param {Memory} memory @param {import('./policies/index.js').Settings} settings @returns {Intent} */
 function pick({ state }, memory, { stakes, scroll, now }) {
   const last = memory.scroll, min = stakes === 'min', end = min ? ended(last, rowsKey(state), BLANK_FAST, memory.lowest ? 3 : 1) : ended(last, rowsKey(state)), best = tableFor(tablesOf(state), stakes);
   // 已經知道有更小的桌：比它大的都不進，繼續找
@@ -94,7 +94,7 @@ function pick({ state }, memory, { stakes, scroll, now }) {
   if (table && sure) return { type: 'pickTable', stakes: table.stakes };
   if (!scroll || waited(memory, 'rows', now) < SCROLL_AFTER) return wait(table ? (min ? '先看清單最下面有沒有更小的桌' : '先看清單最上面有沒有更大的桌') : `找不到 ${stakesText(stakes)} 那一列，不點`, 'rows');
   if (end && last && last.turns > 0) return { type: 'wait', reason: `清單從頭到尾都沒有 ${stakesText(stakes)}（可能打不起；不到一圈的桌不打）：請看一下遊戲視窗`, key: 'rows', broke: true };
-  return { type: 'scroll', down: last == null ? min || !table : end ? !last.down : last.down, ...(min ? { fast: true } : {}) };
+  return { type: 'scroll', down: last == null ? (min ? !memory.lowest : !table) : end ? !last.down : last.down, ...(min ? { fast: true } : {}) };
 }
 /** 選桌清單現在看得到哪幾列、在哪裡 @param {View['state']} state */
 export const rowsKey = (state) => tablesOf(state).map((t) => `${t.stakes.base}/${t.stakes.perTai}@${t.y}`).join(' ');
