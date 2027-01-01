@@ -46,6 +46,8 @@
   "confirm-close-big": {"file":"glyphs/confirm-close-big.png","at":[334,666]},
   "confirm-close-small": {"file":"glyphs/confirm-close-small.png","at":[354,582]},
   "confirm-close-anyway": {"file":"glyphs/confirm-close-anyway.png","at":[356,583]},
+  "give-up": {"file":"glyphs/give-up.png","at":[276,449]},
+  "think-again": {"file":"glyphs/think-again.png","at":[599,598]},
   "reward-title": {"file":"glyphs/reward-title.png","at":[420,256]},
   "reward-first": {"file":"glyphs/reward-first.png","at":[566,256]},
   "reward-ok": {"file":"glyphs/reward-ok.png","at":[500,645]},

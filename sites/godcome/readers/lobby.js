@@ -125,6 +125,23 @@ export function findCloseWord(im) {
   return null;
 }
 
+/** @type {{title:Mask, again:Mask}|null} */
+let giveUp = null;
+/**
+ * 「確定放棄獲得…的機會嗎？」（關掉免費券活動後會問，重新整理也還在）：「確定」也可能是確定購買，所以要看到「確定放棄」這句、而且只有一邊是「再想想」，才按另一邊。
+ * @param {Image} im @returns {Popup|null}
+ */
+export function findGiveUp(im) {
+  const { xs, y, dx, dy, title: t, again: a } = layout.close.giveUp, P = layout.close.pair;
+  giveUp ??= { title: maskOf(glyph('give-up'), t.at[0], t.at[1], t.w, t.h, white), again: maskOf(glyph('think-again'), a.at[0], a.at[1], a.w, a.h, white) };
+  const { title, again } = giveUp, top = y - (a.h >> 1);
+  const like = xs.map((x) => findMask(im, again, white, [x - (a.w >> 1) - dx, x - (a.w >> 1) + dx], [top - dy, top + dy])), k = like[0].j >= like[1].j ? 0 : 1;
+  if (like[k].j < WORD.strict || like[k].j - like[1 - k].j < WORD.gap) return null;
+  if (findMask(im, title, white, [t.x[0], t.x[1]], [t.y[0], t.y[1]]).j < WORD.strict) return null;
+  const at = like[k].y + (a.h >> 1);
+  return { close: { x: xs[1 - k], y: at, what: '確認框按「確定」放棄' }, buys: [{ x: xs[k], y: at, what: '「再想想」，不按', size: { w: P.width[1], h: 2 * P.h } }] };
+}
+
 /** 領獎通知的兩種樣子：「恭喜獲得」是黃鈕、金色標題；「初次得卡」是藍鈕、白色標題。button：鈕的顏色 @type {Record<'gold'|'blue', {button:import('../../../src/vision/color.js').Test, ink:import('../../../src/vision/color.js').Test}>} */
 const REWARDS = {
   gold: { button: (r, g, b) => r > 220 && g > 170 && b < 100, ink: (r, g) => r > 220 && g > 150 },
@@ -159,7 +176,7 @@ export function findPopup(im) {
   const close = findCloseX(im);
   if (close) return { close, buys: findBuys(im) };
   const pair = findConfirmPair(im);
-  return pair?.close ? pair : findCloseWord(im) ?? pair ?? findReward(im);
+  return pair?.close ? pair : findCloseWord(im) ?? findGiveUp(im) ?? pair ?? findReward(im);
 }
 
 // ── 大廳、選底台頁：跟存下來的縮圖比 ──────────────────────
