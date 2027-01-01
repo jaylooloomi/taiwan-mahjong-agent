@@ -10,6 +10,7 @@
  *   node scripts/open.js 日麻沙盒                    本機的練習沙盒：自己玩，這支程式開著當伺服器
  *
  * 登入過的帳號會直接進遊戲。存了好幾個帳號時，這個帳號沒有打得起的桌就記下今天沒錢了、關掉視窗，換下一個接著打；當天不會再自動選到它。都換完了就回到選單。
+ * 每天賺多少收工是每個帳號各算各的：這個帳號賺夠了也換下一個，今天已經賺夠的跳過。
  * 還沒登入的帳號不會自動換過去；登入過期了（網站跳出「需登入」）就記下來，自動換的跳過，使用者自己開的改開官網讓他登入。
  * 帳號、密碼只由使用者在瀏覽器裡輸入，這支程式不碰也不記。
  */
@@ -21,6 +22,7 @@ import { Screen } from '../platform/windows/screen.js';
 import { SITES } from '../sites/list.js';
 import { createAccounts, profileFor } from './accounts.js';
 import { blocked, closeAll, closeGame, gaveUp, isMenu, sameProfile, signedIn, windowGone, windowsOf } from './enter.js';
+import { reached } from './goal.js';
 import { BROKE, EARNED, openArgs, running, sharedDir } from './live-options.js';
 import { openMenu, wantsMenu } from './menu.js';
 
@@ -187,8 +189,11 @@ let now = open.hwnd && !local ? accounts.all().find((a) => sameProfile(profileFo
 const rotate = now != null && profileFor(site.id, now) != null && !local && !args.includes('--watch') && !args.includes('--once');
 /** 每天賺多少就收工（選單上設的）；指令列另外寫的優先 */
 const goal = site.modes && book.goal() && !args.includes('--goal') ? ['--goal', String(book.goal())] : [];
+const amount = Number(args[args.indexOf('--goal') + 1 || args.length] ?? book.goal()) || 0;
 /** 這次輪過的 @type {Set<string|null>} */
 const done = new Set();
+/** 接著換誰：還沒輪過、今天還沒賺夠的 */
+const nextOf = () => accounts.after(/** @type {string} */ (now)).find((id) => !done.has(id) && !(site.modes && reached({ amount, site: site.id, profile: profileFor(site.id, id) })));
 for (let first = true; ; first = false) {
   done.add(now);
   const found = await arrive(now ? profileFor(site.id, now) : open.at, first);
@@ -205,16 +210,17 @@ for (let first = true; ; first = false) {
     console.log(`看到遊戲視窗，開始${now && !local ? `（${nameOf(now)}）` : ''}`);
     const code = await play([...goal, ...(rotate ? ['--until-broke'] : [])]);
     if (code === CLOSED) await goHome('遊戲視窗關掉了');
-    if (code === EARNED) {
+    const earned = code === EARNED;
+    if (earned && !(rotate && nextOf())) {
       // 收工：不換帳號，回選單；選單開好了才關遊戲，登入才留得住。平常用的瀏覽器不替使用者關
-      console.log('今天賺夠了，收工。還要打就把選單上的「每天賺多少收工」改大，或改成 0（不限）');
+      console.log('今天賺夠了，也沒有別的帳號可以換，收工。還要打就把選單上的「每個帳號賺多少收工」改大，或改成 0（不限）');
       const eyes = new Screen();
       if (rotate) void closeGame(eyes, profileFor(site.id, now), { sleep }).catch(() => false).then((ok) => { if (!ok) console.error('遊戲視窗關不掉，請自己關'); eyes.close(); });
       await goHome('遊戲打完了');
     }
-    if (code !== BROKE || !now) process.exit(code);
-    accounts.runOut(now);
-    console.log(`「${nameOf(now)}」今天沒錢了，關掉它的視窗`);
+    if ((code !== BROKE && !earned) || !now) process.exit(code);
+    if (!earned) accounts.runOut(now);
+    console.log(`「${nameOf(now)}」今天${earned ? '賺夠' : '沒錢'}了，關掉它的視窗`);
   } else if (found === 'login') console.log(`「${now && nameOf(now)}」需要登入，先跳過；要用它就從選單選它、登入一次`);
   else if (first || !rotate) { console.error(`等不到遊戲畫面，先結束；登入後再執行一次就好`); process.exit(1); } else console.log(`「${now && nameOf(now)}」等了 ${NEXT / 60000} 分鐘沒有進遊戲（可能還沒登入），跳過`);
   // 同時只能開一個帳號的遊戲視窗，不然不知道該看哪一個
@@ -222,7 +228,7 @@ for (let first = true; ; first = false) {
   eyes.close();
   if (!shut) { console.error('上一個帳號的視窗關不掉，先結束'); process.exit(1); }
   if (halted) process.exit(0);
-  const next = accounts.after(/** @type {string} */ (now)).find((id) => !done.has(id));
+  const next = nextOf();
   if (!next) {
     await goHome('沒有別的帳號可以換了');
     break;
