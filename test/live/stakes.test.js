@@ -15,10 +15,10 @@ const HAND = '1m 4m 7m 1p 4p 7p 1s 4s 7s E S W N P F C';
 
 /**
  * 假網站：大廳 → 選桌（清單一次看得到 size 列，可以捲；打不起的也占位置，但是暗的、讀不到）→ 打一將 → 結算。
- * @param {{coins:number[], stakes?:any, size?:number, wheel?:boolean, back?:boolean, bigger?:'works'|'dead', minCoins?:number, untilBroke?:boolean, goal?:import('../../src/live/controller.js').Goal, ad?:boolean, blocked?:boolean, all?:[number, number, number][], start?:'lobby'|'pick', at?:number}} o start、at：一開始停在選桌頁、清單捲到第幾列；coins：每一將開始前的寄幣；bigger：結算頁有「玩大局」，按了有用或沒反應
+ * @param {{coins:number[], stakes?:any, size?:number, wheel?:boolean, back?:boolean, bigger?:'works'|'dead', minCoins?:number, untilBroke?:boolean, goal?:import('../../src/live/controller.js').Goal, ad?:boolean, blocked?:boolean, all?:[number, number, number][], start?:'lobby'|'pick', at?:number, drop?:(n:number) => boolean}} o drop：第幾次捲動沒有反應；start、at：一開始停在選桌頁、清單捲到第幾列；coins：每一將開始前的寄幣；bigger：結算頁有「玩大局」，按了有用或沒反應
  */
-function site({ coins, stakes, size = 9, wheel = true, back = true, bigger, minCoins, untilBroke, goal, ad, blocked, all = ALL, start = 'lobby', at: from = 0 }) {
-  let where = /** @type {string} */ (start), top = from, match = 0, since = 0, playing = /** @type {number[]} */ ([]);
+function site({ coins, stakes, size = 9, wheel = true, back = true, bigger, minCoins, untilBroke, goal, ad, blocked, all = ALL, start = 'lobby', at: from = 0, drop = () => false }) {
+  let where = /** @type {string} */ (start), top = from, match = 0, since = 0, playing = /** @type {number[]} */ ([]), wheels = 0;
   /** @type {string[]} */
   const entered = [], pressed = [];
   const can = (/** @type {number[]} */ t) => coins[Math.min(match, coins.length - 1)] >= t[2], open = () => all.filter(can);
@@ -43,7 +43,7 @@ function site({ coins, stakes, size = 9, wheel = true, back = true, bigger, minC
       if (where === 'end' && x === X.again) { pressed.push('再玩一局'); entered.push(playing.join('/')); where = 'table'; since = at; }
     },
   });
-  if (wheel) fake.io.wheel = async (x, y, n) => { const next = Math.max(0, Math.min(all.length - size, top - n)); pressed.push(next === top ? '捲不動' : n < 0 ? '往下捲' : '往上捲'); top = next; };
+  if (wheel) fake.io.wheel = async (x, y, n) => { if (drop(wheels++)) { pressed.push('沒反應'); return; } const next = Math.max(0, Math.min(all.length - size, top - n)); pressed.push(next === top ? '捲不動' : n < 0 ? '往下捲' : '往上捲'); top = next; };
   if (blocked) fake.adapter.defaults = { ...fake.adapter.defaults, low: 300 };
   const c = createController({ adapter: fake.adapter, io: fake.io, options: { ...(stakes ? { stakes } : {}), ...(minCoins ? { minCoins } : {}), untilBroke, ...(goal ? { goal } : {}) } });
   return { fake, c, entered, pressed, go: (/** @type {string} */ to) => { where = to; }, run: (/** @type {number} */ ms) => runFor(c, fake, ms) };
@@ -233,6 +233,20 @@ test('只打最小的桌：打得起的下面有很長一段鎖住的桌（2026-
     await s.run(150000);
     assert.equal(s.entered[0], '100/50', `size ${size} before ${before}：${s.pressed.join()}`);
     assert.ok(!s.c.broke);
+  }
+});
+
+test('只打最小的桌：捲動偶爾沒反應，不能當成捲到底了就進看得到的大桌（2027-01-01 進了 500/200）', async () => {
+  const all = /** @type {[number, number, number][]} */ ([[3000, 1000, 0], [1000, 500, 0], [500, 200, 0], [300, 100, 0], [100, 50, 0], [120, 60, 0]]);
+  // 每一將都從最上面看起：第一將就沒反應、第一將正常但後面連續好幾次沒反應
+  const first = site({ coins: [15771], stakes: 'min', size: 3, all, drop: (n) => n === 0 });
+  await first.run(120000);
+  const later = site({ coins: [15771], stakes: 'min', size: 3, all, drop: (n) => n >= 6 && n % 4 !== 3 });
+  await later.run(300000);
+  for (const s of [first, later]) {
+    assert.ok(s.entered.length >= 3, s.pressed.join());
+    assert.ok(s.pressed.includes('沒反應'));
+    assert.deepEqual([...new Set(s.entered)], ['100/50'], s.pressed.join());
   }
 });
 

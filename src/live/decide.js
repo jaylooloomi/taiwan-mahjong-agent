@@ -71,20 +71,25 @@ function afterReady(view, memory, banned, { now, pace = 1, isWin, autoDrop }) {
 
 /** 這麼多次捲之前、捲之後都看不到打得起的列（整頁都是暗的）：才當成捲到底了 */
 const BLANK = 8, BLANK_FAST = 5;
-/** 捲不動了：捲之後看到的跟捲之前一樣。換過方向後，要先捲回剛才那幾頁暗的才看得到打得起的，所以整頁暗的要多等一倍 @param {import('./memory.js').Scroll|null} last @param {string} rows @param {number} [blank] */
-const ended = (last, rows, blank = BLANK) => last != null && last.rows === rows && (rows !== '' || last.blank >= blank * (last.turns > 0 ? 2 : 1));
+/** 捲不動了：捲之後看到的跟捲之前一樣。換過方向後，要先捲回剛才那幾頁暗的才看得到打得起的，所以整頁暗的要多等一倍。只打最小的桌時要連好幾次都沒動才算（still）：偶爾一次沒捲動，會把看得到的大桌當成最小的 @param {import('./memory.js').Scroll|null} last @param {string} rows @param {number} [blank] @param {number} [still] */
+const ended = (last, rows, blank = BLANK, still = 0) => last != null && last.rows === rows && (rows !== '' ? last.still >= still : last.blank >= blank * (last.turns > 0 ? 2 : 1));
 /** 記下這次捲動 @param {import('./memory.js').Scroll|null} last @param {string} rows 捲之前看到哪幾列 @param {boolean} down @returns {import('./memory.js').Scroll} */
 export const scrolled = (last, rows, down) => ({
   rows, down,
   turns: (last?.turns ?? 0) + (last && last.down !== down ? 1 : 0),
   blank: rows === '' && last?.rows === '' && last.down === down ? last.blank + 1 : 0,
+  still: rows !== '' && last?.rows === rows && last.down === down ? last.still + 1 : 0,
   seenTop: last != null && (last.seenTop || (!last.down && down)),
   seenBottom: last != null && (last.seenBottom || (last.down && !down)),
 });
 
+/** 比較大的桌：先比每台、再比底 @param {import('./table-state.js').Stakes} a @param {import('./table-state.js').Stakes} b */
+const bigger = (a, b) => (a.perTai - b.perTai || a.base - b.base) > 0;
 /** 選桌頁：有要的那一桌就進，沒有就捲動清單找，捲不動了就換方向，兩頭都找過就停。要最大的桌時從最上面看起（重開程式時清單可能停在中間）；要最小的桌時第一次先捲到最下面看完整份（打得起的可能在最上面、也可能在最下面），之後記得是哪一桌就直接進 @param {View} view @param {Memory} memory @param {import('./policies/index.js').Settings} settings @returns {Intent} */
 function pick({ state }, memory, { stakes, scroll, now }) {
-  const table = tableFor(tablesOf(state), stakes), last = memory.scroll, min = stakes === 'min', end = ended(last, rowsKey(state), min ? BLANK_FAST : BLANK);
+  const last = memory.scroll, min = stakes === 'min', end = min ? ended(last, rowsKey(state), BLANK_FAST, memory.lowest ? 3 : 1) : ended(last, rowsKey(state)), best = tableFor(tablesOf(state), stakes);
+  // 已經知道有更小的桌：比它大的都不進，繼續找
+  const table = min && best && memory.lowest && bigger(best.stakes, memory.lowest) ? null : best;
   const sure = typeof stakes !== 'string' || !scroll || (min ? (table && sameStakes(table.stakes, memory.lowest)) || last?.seenBottom || (end && last?.down) : memory.listTop || last?.seenTop || (end && !last?.down));
   if (table && sure) return { type: 'pickTable', stakes: table.stakes };
   if (!scroll || waited(memory, 'rows', now) < SCROLL_AFTER) return wait(table ? (min ? '先看清單最下面有沒有更小的桌' : '先看清單最上面有沒有更大的桌') : `找不到 ${stakesText(stakes)} 那一列，不點`, 'rows');
