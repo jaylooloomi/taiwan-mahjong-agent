@@ -42,7 +42,7 @@ Pick a game, pick an account, press Start. It finds a table, reads the tiles and
 
 - **Accounts belong to each game.** Save several per game and sign in to each one once. The menu shows each account's last known coins. The agent never touches or stores your passwords.
 - **Out of coins? Next account.** It marks the account as finished for today, closes the window and carries on with the next one. Accounts that need to sign in are skipped, and when none are left it returns to the menu.
-- **Stop when you are up.** Set a daily target in the menu. Once you are up that much since the day's first hand, it finishes the match, closes the game and returns to the menu.
+- **Stop when you are up.** Set a daily target per account in the menu. Once an account is up that much since its first hand of the day, it finishes the match and moves on to the next account still below target. When none are left, it closes the game and returns to the menu.
 - **Go big or stay small.** It picks a table that fits your coins, and picks again after every match.
 - **Works behind other windows.** The game window can be fully covered, and your mouse stays yours.
 - **It never spends money.** Top-up and purchase buttons are always left alone.

@@ -30,18 +30,20 @@ test('--once 可以配固定底台，啟動時交給主控', () => {
 test('--until-broke：沒有打得起的桌就用代碼 3 結束', () => {
   assert.equal(/** @type {any} */ (args('--site godcome --until-broke')).untilBroke, true);
   assert.match(script('live.js'), /process\.exit\(controller\.earned \? EARNED : controller\.broke \? BROKE : 0\)/);
-  assert.match(script('open.js'), /if \(code !== BROKE \|\| !now\) process\.exit\(code\)/, '打完、停止、出錯都不會換帳號');
+  assert.match(script('open.js'), /if \(\(code !== BROKE && !earned\) \|\| !now\) process\.exit\(code\)/, '打完、停止、出錯都不會換帳號');
   assert.match(script('open.js'), /if \(!next\) \{\s*await goHome\([\s\S]*/, '沒有帳號可換：回到選單');
   assert.match(script('open.js'), /run\('open\.js', wantsMenu\(argv\) \? argv : \[\]\)/);
   assert.match(script('open.js'), /if \(code === CLOSED\) await goHome\(/, '使用者關掉遊戲視窗：回到選單');
 });
 
-test('--goal：今天賺到多少就收工；選單設的會帶進來，收工不換帳號', () => {
+test('--goal：今天賺到多少就收工；選單設的會帶進來，賺夠了換下一個帳號，沒有可換的才收工', () => {
   assert.equal(/** @type {any} */ (args('--site godcome --goal 2000')).goal, 2000);
   assert.equal(/** @type {any} */ (args('--site godcome --goal 0')).goal, 0);
   for (const bad of ['--goal', '--goal x', '--goal -5', '--goal 1.5']) assert.ok('error' in args(`--site godcome ${bad}`), bad);
   assert.match(script('open.js'), /!args\.includes\('--goal'\) \? \['--goal', String\(book\.goal\(\)\)\]/);
-  assert.match(script('open.js'), /if \(code === EARNED\) \{[\s\S]*?if \(rotate\) [^\n]*closeGame\([\s\S]*?await goHome\([^\n]*\n\s*\}\n\s*if \(code !== BROKE/, '收工：關掉遊戲、回選單，不換帳號');
+  assert.match(script('open.js'), /const earned = code === EARNED;\n\s*if \(earned && !\(rotate && nextOf\(\)\)\) \{[\s\S]*?if \(rotate\) [^\n]*closeGame\([\s\S]*?await goHome\([^\n]*\n\s*\}\n\s*if \(\(code !== BROKE/, '沒有帳號可換：關掉遊戲、回選單');
+  assert.match(script('open.js'), /if \(!earned\) accounts\.runOut\(now\)/, '賺夠了不能記成沒錢');
+  assert.match(script('open.js'), /!done\.has\(id\) && !\(site\.modes && reached\(/, '今天已經賺夠的帳號不換過去');
 });
 
 test('--ready-min：聽牌剩幾張以上才按聽', () => {
