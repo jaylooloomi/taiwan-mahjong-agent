@@ -111,6 +111,7 @@ const brief = (v, m) => ({
 export function createController({ adapter, io, options = {}, rules = rulesOf(adapter.rules, adapter.game), brain = liveGame(adapter.game).createBrain({ style: options.style, rules, watch: adapter.defaults.watch, readyMin: options.readyMin ?? adapter.defaults.readyMin, foldDraws: adapter.defaults.foldDraws }) }) {
   const game = liveGame(adapter.game), { timing, stableFrames, watch = false } = adapter.defaults, { fast } = timing, memory = createMemory(game.hand);
   const stakes = game.stakes === false ? null : options.stakes ?? { base: rules.base, perTai: rules.perTai }, minCoins = options.minCoins ?? adapter.defaults.minCoins;
+  if (stakes === 'min') memory.lowest = adapter.defaults.smallest ?? null;
   /** 每張截圖要讀的 @type {readonly Field[]} */
   const every = [...BASE, ...(watch ? TABLE : []), ...(game.reads ?? [])];
   /** 整張牌桌連續幾張截圖一樣（watch 才用） */
