@@ -2,6 +2,7 @@ import { practice, timer, verified } from './majsoul/autoplay.js';
 import { choose, nextRound, rememberCall } from './majsoul/practice.js';
 import { selectChoice } from './majsoul/choice.js';
 import { loadPng } from './majsoul/png.js';
+import { PracticeMemory } from './majsoul/memory.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Screen } from '../platform/windows/screen.js';
 import { frame, matches } from './capture-majsoul.js';
@@ -11,6 +12,7 @@ import { encodePng } from '../platform/png.js';
 import { writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 
 const screen = new Screen();
+const memory = new PracticeMemory();
 const rect = [135,121,1651,929];
 const folder='output/practice-'+Date.now();
 mkdirSync(folder,{recursive:true});
@@ -24,7 +26,7 @@ try {
   model.hand.indicators.push(['7s',Buffer.from('39/c39/c39/c39/c39/c39/c39/c39/c39/c39/c39/c39/c39/c39/c2tPQza6s3t3a39/c39/c39/c39/c39/c39/c39/cuXp4tW9uxJiW39/c39/c39/c39/c39/c39/c39/cun17q1JSxpua39/c39/c39/c39/c39/c39/c39/cvoaFtnFw076739/c39/c39/c39/c39/c39/c39/ctGppuHh2w5WT39/c39/c39/c39/cwMzDwMzD3t/c0dfRs8S52tzY3d7bt8e8yNHK1tnUXpB1OXpX1tnUeqGLbZqBlbKhuci+eaGKTYZn2NvWSYRlOXlX19rWfKKNTYZonLamvsvCVYtuUYhq3d3af6SQWI1w3N3ahaiUcJuDvsvB09fSg6eSaZd+xs/IZ5Z8VYtux9DIY5N5d6CJk7CfrMCzeqKLV4xv3t7buMe8tcW63t7bydLKssO40tfR2dvXtcW6vsvC1trVaJZ9P31c1tnVe6KMdp+ImrWlvMnAhKeTUYhq19rWRoJiNnhU1trVeqGLT4hpl7OivMnAVotuTodo3N3ahaiUWo5x3N3ahKeTd5+Jv8vC09jSi6yZaZd9x9HJc52GZ5V8yNHKb5uCgKWQnLanscO4gqeSaJZ9','base64')]);
   const log = event => {
     console.log(JSON.stringify(event));
-    appendFileSync('output/practice.jsonl',JSON.stringify({time:Date.now(),...event})+'\n');
+    appendFileSync('output/practice.jsonl',JSON.stringify({time:Date.now(),folder,...event})+'\n');
   };
   let previous, pending, last=Date.now(), round, hover, prior, declaration, transition, remembered;
   const resume=process.argv.find(v=>v.startsWith('--resume-choice='));
@@ -53,7 +55,9 @@ try {
         transition=Date.now(); save(); log({transition:phase,frame:i});
         previous=hover=null;
       }
-      if(pending?.action.type==='win' && verified(pending.f,f,pending.action)) {
+      if(pending && (pending.action.type==='win' ||
+          (pending.action.type==='discard' && f.rivers.self[pending.f.rivers.self.length]?.code===pending.action.tile)) &&
+          verified(pending.f,f,pending.action)) {
         log({verified:pending.action,phase}); pending=null;
       }
       if(!round || ['final','lobby'].includes(phase) || Date.now()-transition>45000) {
@@ -62,6 +66,7 @@ try {
       continue;
     }
     f.clock=timer(img);
+    memory.observe(f);
     const {roundWind,handNumber,honba,turn}=f.status;
     const id=[roundWind,handNumber,honba].join();
     const river=f.rivers.self.map(t=>t?.code);
@@ -75,18 +80,19 @@ try {
       round=id; pending.resuming=false;
       log({resumed:pending.action});
     }
-    if(transition && roundWind && handNumber && !f.status.unknown) {
+    if((transition || (round && id!==round)) && roundWind && handNumber && !f.status.unknown) {
       if(nextRound(round,f)) {
         log({next:id,unverified:pending?.action});
-        round=id; pending=prior=declaration=null;
+        round=id; pending=prior=declaration=remembered=previous=hover=null;
       }
-      last=Date.now(); transition=null;
+      if(transition || round===id) last=Date.now();
+      transition=null;
     }
     if(phase==='readyDiscard' && declaration) {
       f.hand=declaration.hand; f.draw=declaration.draw;
     }
     // Hover highlights matching river tiles and can change the estimated danger.
-    const state=JSON.stringify([f.hand?.map(t=>t?.code),f.draw?.code,river.length,id,turn,f.actions.buttons,f.indicators]);
+    const state=JSON.stringify([f.hand?.map(t=>t?.code),f.draw?.code,id,turn,f.actions.buttons,f.indicators,phase==='claim'||(phase==='kong'&&!f.draw)?f.last?.code:null]);
     const action=!pending && (f.clock || phase==='readyDiscard') &&
       (hover?.state===state ? hover.action : choose(f,prior));
     const key=JSON.stringify([action,state]);
@@ -145,21 +151,35 @@ try {
     const point=suggestionPoint(f,action,rect);
     if(!point) continue;
     if(hover?.state!==state) {
-      await screen.send(`hover ${win.hwnd} 930 750 ${win.title}`);
-      await sleep(130);
-      await screen.send(`hover ${win.hwnd} ${point.join(' ')} ${win.title}`);
-      hover={state,action};
+      // Never send an input to another window. Retry from a new observation
+      // after a transient focus loss, within the normal progress deadline.
+      try {
+        await screen.send(`hover ${win.hwnd} 930 750 ${win.title}`);
+        await sleep(130);
+        await screen.send(`hover ${win.hwnd} ${point.join(' ')} ${win.title}`);
+      } catch (error) {
+        if (!error.message.endsWith('err focus')) throw error;
+        if(previous) log({paused:'focus',frame:i});
+        hover=previous=null;
+        await sleep(750);
+        continue;
+      }
+      hover={state,action,before:f};
       continue;
     }
     const x=Math.round((point[0]-135)*929/1651);
     if(action.type==='discard' && ![-14,0,14].every(dx=>img.data[(728*929+x+dx)*4]>155)) continue;
+    // The wait preview can cover the last discard while hovering.
+    const before=hover.before;
     hover=null;
     save();
-    log({action,point,river,frame:i});
+    log({action,point,river,frame:i,id,hand:f.hand?.map(t=>t.code),draw:f.draw?.code,
+      indicators:f.indicators,points:f.status.points,remaining:f.status.remaining,
+      gaps:Object.fromEntries(Object.entries(f.rivers).map(([s,r])=>[s,r.filter(t=>!t?.code).length]))});
     await screen.send(`hoverClick ${win.hwnd} ${point.join(' ')} ${win.title}`);
     // Clear blue highlighting before reading the river or the next draw.
     await sleep(300);
     await screen.send(`hover ${win.hwnd} 930 750 ${win.title}`);
-    pending={action,f}; last=Date.now();
+    pending={action,f:before}; last=Date.now();
   }
 } finally { screen.close(); }

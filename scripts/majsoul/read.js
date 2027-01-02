@@ -1,3 +1,4 @@
+import { projectFace } from './faces.js';
 import { LABELS } from '../../src/core/tiles.js';
 import { doraOf } from '../../src/core/riichi/tiles.js';
 import { existsSync } from 'node:fs';
@@ -40,10 +41,8 @@ function videoIndicator(values) {
   // 浮水印與回放縮放的局部樣本，只供影片分支比對，不加入手牌或實況模型。
   if (!videoRefs) {
     videoRefs = [];
-    for (const [file, code] of [['1798874872384/64','4m']]) {
-      const path='output/practice-'+file+'.png';
-      if(existsSync(path)) videoRefs.push([code,videoSmall(loadPng(path),0)]);
-    }
+    const four='output/practice-1798874872384/64.png';
+    if(existsSync(four)) videoRefs.push(['4m',videoSmall(loadPng(four),0)]);
     for (const [folder, file, labels] of [
       ['BV1BUwcz4EkU-20270102-050736-529155','0000234000ms','8s'],
       ['BV1pv411C7rq-20270102-050736-504845','0000041000ms','C'],
@@ -200,13 +199,19 @@ function meldEvidence(img, count) {
   return true;
 }
 
-export function readHand(img, model) {
+function projectedIndicator(img, i, faces) {
+  if (!faces?.length) return null;
+  const {code,score,margin}=projectFace(img,0,[indicatorX(i),320,23,34],faces);
+  return score >= .93 && margin >= .015 ? code : null;
+}
+
+export function readHand(img, model, faces) {
   if (img.width !== 929 || img.height !== 1022) return { unknown: 'layout' };
   const indicators = [];
   for (let i = 0; i < 5; i++) {
     if (img.video ? videoBack(img, indicatorX(i)) : orange(img, indicatorX(i) + 12, 333)) break;
     const values = img.video ? videoSmall(img, i) : small(img, i);
-    const code = (img.video ? videoIndicator(values) : null) ??
+    const code = (img.video ? videoIndicator(values) ?? projectedIndicator(img,i,faces) : null) ??
       identify(model.indicators, values, img.video ? 23 : 14) ?? identify(model.hand, values, 27, 3.5);
     if (!code) {
       if (!img.video) return { unknown: 'indicator' };

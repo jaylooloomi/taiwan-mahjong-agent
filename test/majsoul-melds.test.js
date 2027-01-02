@@ -67,3 +67,60 @@ test('video exposed kong occupies four slots and red chow retains its red five',
   ]);
   assert.deepEqual(read('0000172000').self[0].tiles,['0s','3s','4s']);
 });
+
+const practiceRoot='output/practice-1798876216244/';
+test('practice calls distinguish settled north pong from sliding animation and read opposite concealed kong',{
+  skip: !existsSync(source) || ![3,55,86,235,239,241,744,780,812].every(n=>existsSync(practiceRoot+n+'.png')),
+},()=>{
+  const files=frames(source), model=trainMelds(i=>loadPng(source+'/'+files[i]));
+  const faces=makeFaces(train());
+  const read=n=>readMelds({...loadPng(practiceRoot+n+'.png'),video:true},model,faces);
+  assert.deepEqual(read(3).self[0].tiles,['7s','5s','6s']);
+  assert.deepEqual(read(3).opposite.map(m=>m.tiles),[['7p','6p','8p']]);
+  assert.equal(read(86).opposite[1].type,'pong');
+  assert.equal(read(235).self,null);
+  assert.deepEqual(read(241).self,[{type:'pong',from:1,called:2,tiles:['N','N','N']}]);
+  assert.deepEqual(read(241).right[0].tiles,['8s','6s','7s']);
+  assert.equal(read(744).opposite.length,1);
+  assert.deepEqual(read(812).opposite[1],{
+    type:'kong',kong:'concealed',tiles:['back','E','E','back'],called:null,from:null,
+  });
+});
+
+const doubleCall='output/practice-1798877391533/0.png';
+test('practice chow after north-facing six character pong retains both sources',{
+  skip:!existsSync(source) || !existsSync(doubleCall),
+},()=>{
+  const files=frames(source), model=trainMelds(i=>loadPng(source+'/'+files[i]));
+  const img={...loadPng(doubleCall),video:true};
+  assert.deepEqual(readMelds(img,model,makeFaces(train())).self,[
+    {type:'chow',from:3,called:0,tiles:['4p','3p','5p']},
+    {type:'pong',from:2,called:1,tiles:['6m','6m','6m']},
+  ]);
+});
+
+const lowChow='output/practice-1798877726558/0.png';
+test('practice low character chow identifies the sideways three from left',{
+  skip:!existsSync(source) || !existsSync(lowChow),
+},()=>{
+  const files=frames(source), model=trainMelds(i=>loadPng(source+'/'+files[i]));
+  const img={...loadPng(lowChow),video:true};
+  assert.deepEqual(readMelds(img,model,makeFaces(train())).self,[
+    {type:'chow',from:3,called:0,tiles:['3m','1m','2m']},
+  ]);
+});
+
+const winPractice='output/practice-1798878293550/';
+test('practice win retains left chow and both right calls',{
+  skip:!existsSync(source) || !existsSync(winPractice+'171.png') || !existsSync(winPractice+'77.png'),
+},()=>{
+  const files=frames(source), model=trainMelds(i=>loadPng(source+'/'+files[i])), faces=makeFaces(train());
+  const read=n=>readMelds({...loadPng(winPractice+n+'.png'),video:true},model,faces);
+  const early=read(77), win=read(171);
+  assert.deepEqual(early.left,[{type:'chow',from:2,called:0,tiles:['8s','6s','7s']}]);
+  assert.deepEqual(win.left,early.left);
+  assert.deepEqual(win.right,[
+    {type:'chow',from:0,called:0,tiles:['3s','1s','2s']},
+    {type:'chow',from:0,called:0,tiles:['4m','5m','6m']},
+  ]);
+});

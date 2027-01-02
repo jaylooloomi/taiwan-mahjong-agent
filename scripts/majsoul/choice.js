@@ -71,7 +71,7 @@ export function selectChoice(img,f,action,model) {
       const {x,y,w,h}=box;
       if(Math.abs(w-row[0].w)>3 || Math.abs(y-row[0].y)>3 || Math.abs(h-row[0].h)>3) return null;
       const face=projectRiver(img,0,[x-240,y-365,w,h],model.faces);
-      if(face.score<.84 || face.margin<.035) return null;
+      if(face.score<.84 || face.margin<.035 && !(face.code.endsWith('m') && face.score>.98 && face.margin>.012)) return null;
       pair.push(face.code);
     }
     if(!legal(f,action,pair)) return null;

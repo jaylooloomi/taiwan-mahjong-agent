@@ -131,3 +131,57 @@ test('video score totals are checked separately for three and four seats', {
   assert.equal(ready.points.self,11400);
   assert.equal(ready.pointsValid,true);
 });
+
+const wallFolder = 'output/practice-1798877186817/';
+test('practice wall distinguishes 60s from 50s on held-out frames',
+  {skip: !existsSync(dir) || [5,20,35].some(i => !existsSync(wallFolder+i+'.png'))}, () => {
+    const files = readdirSync(dir).filter(f => f.endsWith('.png')).sort();
+    const model = trainStatus(i => loadPng(dir+files[i]));
+    for (const [frame, remaining] of [[20,64],[35,60]]) {
+      assert.equal(readStatus({...loadPng(wallFolder+frame+'.png'),video:true},model).remaining,remaining);
+    }
+  });
+
+const practiceWall = [[23,65],[63,55],[105,45],[135,38],[137,37],[149,35],[169,31]];
+const otherWallFolder = 'output/practice-1798877507285/';
+test('normalized practice wall reads ones and tens independently across games',
+  {skip: !existsSync(dir) || !existsSync(wallFolder+'104.png') ||
+    practiceWall.some(([i]) => !existsSync(otherWallFolder+i+'.png'))}, () => {
+    const files = readdirSync(dir).filter(f => f.endsWith('.png')).sort();
+    const model = trainStatus(i => loadPng(dir+files[i]));
+    for (const [frame, remaining] of practiceWall) {
+      assert.equal(readStatus({...loadPng(otherWallFolder+frame+'.png'),video:true},model).remaining,remaining);
+    }
+  });
+
+const endWallFolder = 'output/practice-1798877726558/';
+test('normalized wall distinguishes leading zero from six down to exhaustion',
+  {skip: !existsSync(dir) || [37,39,48,50,59].some(i => !existsSync(endWallFolder+i+'.png'))}, () => {
+    const files = readdirSync(dir).filter(f => f.endsWith('.png')).sort();
+    const model = trainStatus(i => loadPng(dir+files[i]));
+    for (const [frame, remaining] of [[39,7],[48,4],[50,3],[59,0]]) {
+      assert.equal(readStatus({...loadPng(endWallFolder+frame+'.png'),video:true},model).remaining,remaining);
+    }
+  });
+
+const practiceFrames = [
+  ['1798874006267/135',[24000,24000,28000,24000]],
+  ['1798874570981/92',[25000,25000,25000,24000]],
+  ['1798875301579/233',[25000,25000,24000,25000]],
+  ['1798876216244/53',[25000,24000,25000,25000]],
+  ['1798876216244/188',[23500,25500,23500,26500]],
+  ['1798876216244/382',[22200,27800,23500,26500]],
+  ['1798876216244/790',[21200,26800,25500,25500]],
+  ['1798876216244/807',[21200,25800,25500,25500]],
+  ['1798877843354/0',[24000,24000,24000,28000]],
+];
+test('practice scores read all four directions and account for deposits on held-out frames',
+  {skip: !existsSync(dir) || practiceFrames.some(([file])=>!existsSync('output/practice-'+file+'.png'))},()=>{
+    const files=readdirSync(dir).filter(f=>f.endsWith('.png')).sort();
+    const model=trainStatus(i=>loadPng(dir+files[i]));
+    for(const [file,expected] of practiceFrames) {
+      const status=readStatus({...loadPng('output/practice-'+file+'.png'),video:true},model);
+      assert.deepEqual(Object.values(status.points),expected,file);
+      assert.equal(status.pointsValid,true,file);
+    }
+  });

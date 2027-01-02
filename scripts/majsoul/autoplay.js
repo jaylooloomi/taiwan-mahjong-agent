@@ -44,8 +44,10 @@ export function verified(before,after,a) {
   const {phase,buttons}=after.actions;
   if(a.type==='win') return ['result','scores','final'].includes(phase);
   if(a.type==='ready') return phase==='readyDiscard';
-  if(a.type==='pass') return !buttons.length && (!after.clock ||
-    (after.status.turn==='self' && !!after.draw));
+  if(a.type==='pass') return (!buttons.length && (!after.clock ||
+    (after.status.turn==='self' && !!after.draw))) ||
+    (before.status?.turn!=='self' && !before.draw && after.status.turn==='self' &&
+      !!after.draw && buttons.some(b=>b.type==='ready'));
   if(a.type!=='discard') {
     if(!after.hand || !before.hand || !a.consume?.length) return false;
     const held=[...before.hand,before.draw].filter(Boolean).map(t=>t.code);

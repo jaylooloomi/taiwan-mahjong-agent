@@ -125,6 +125,37 @@ export function trainMelds(load) {
 function videoMelds(model) {
   const paths = model.map(groups => groups.map(path =>
     path.map(slot => ({ rect: slot.rect, refs: [...slot.refs] }))));
+  // Use settled practice frames only. Keep the shifting call animation unknown.
+  for(const [capture,seat,...labels] of [
+    ['1798877391533/0',0,'*4p 3p 5p','6m *6m 6m'],
+    ['1798877726558/0',0,'*3m 1m 2m'],
+    ['1798877843354/134',0,'E *E E','*8p 6p 7p'],
+    ['1798878293550/77',3,'*8s 6s 7s'],
+    ['1798878293550/171',1,'*3s 1s 2s','*4m 5m 6m'],
+  ]) {
+    const file='output/practice-'+capture+'.png';
+    if(!existsSync(file)) continue;
+    const img={...loadPng(file),video:true};
+    labels.forEach((label,i)=>{
+      const slot=paths[seat][0][i];
+      slot.refs.push({...sample(img,slot.rect),meld:parse(label,seat)});
+    });
+  }
+  for (const [n,seat,...labels] of [
+    [55,0,'*7s 5s 6s'], [55,2,'*7p 6p 8p','*E E E'],
+    [239,0,'N N *N'], [239,1,'*8s 6s 7s'],
+    [780,2,'*4p 3p 5p','E'],
+  ]) {
+    const file='output/practice-1798876216244/'+n+'.png';
+    if(!existsSync(file)) continue;
+    const img={...loadPng(file),video:true};
+    labels.forEach((label,i)=>{
+      const slot=paths[seat][0][i];
+      const meld=label.includes(' ')?parse(label,seat):
+        {type:'kong',kong:'concealed',tiles:['back',label,label,'back'],called:null,from:null};
+      slot.refs.push({...sample(img,slot.rect),meld});
+    });
+  }
   const samples = [
     ['BV1BUwcz4EkU-20270102-050736-529155', [
       [3500, 1, '*2s 3s 4s', '*6p 7p 8p'],

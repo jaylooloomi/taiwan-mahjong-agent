@@ -153,6 +153,56 @@ export function trainRivers(load) {
   }
   // 低畫質萬子及橫牌樣本。只在影片模式比對，不改動原本的桌面辨識。
   for (const seat of model) seat.video = { normal: [], side: [] };
+  // Settled frames after passing. Keep the highlighted prompt for validation.
+  let loaded, frame;
+  for(const [file,seat,index,code,side=false] of [
+    ['1798876086195/96',3,9,'8m'],['1798876086195/103',1,8,'0p'],
+    ['1798876216244/172',3,2,'2m'],['1798876216244/505',3,14,'6s'],
+    ['1798876216244/812',2,13,'8m'],
+    ['1798876216244/505',0,5,'2m'],['1798876216244/812',0,1,'6m'],
+    ['1798877186817/78',2,1,'2m'],
+    ['1798877186817/221',0,8,'7s'],['1798877186817/221',1,11,'7s'],
+    ['1798877186817/221',2,11,'7s'],
+    ['1798877186817/266',2,12,'2s',true],['1798877186817/266',3,12,'7m'],
+    ['1798877507285/158',2,5,'2m'],['1798877507285/158',2,1,'4m'],
+    ['1798877507285/158',3,1,'5p'],['1798877507285/158',3,8,'6s'],
+    ['1798877507285/217',1,9,'5s'],
+    ['1798877726558/8',3,12,'9m'],['1798877726558/8',1,11,'8m'],
+    ['1798877726558/8',3,0,'W'],['1798877726558/8',1,0,'9s'],
+    ['1798877726558/8',0,11,'9s'],
+    ['1798877726558/8',2,9,'8s'],['1798877726558/8',2,11,'9s'],
+    ['1798877726558/50',3,13,'2m'],['1798877726558/50',3,14,'2s'],
+    ['1798877726558/50',1,15,'9p'],['1798877726558/50',0,14,'6p'],
+    ['1798877726558/50',1,16,'N'],['1798877726558/50',3,15,'E'],
+    ['1798877726558/50',2,13,'3m'],['1798877726558/50',0,15,'4s'],
+    ['1798877726558/59',1,17,'F'],['1798877726558/59',2,15,'6m'],
+    ['1798877726558/59',3,16,'1m'],
+    ['1798878155628/4',3,0,'S'],['1798878155628/4',3,4,'6p'],
+    ['1798878155628/4',0,1,'E'],['1798878155628/4',1,3,'E'],
+    ['1798878155628/11',0,7,'3s',true],
+    ['1798878293550/77',0,4,'9s',true],
+    ['1798878293550/171',0,6,'6m'],['1798878293550/171',0,10,'7m'],
+    ['1798878293550/171',1,4,'8m'],['1798878293550/171',1,11,'3m'],
+    ['1798878293550/171',1,7,'0p'],['1798878293550/171',1,13,'4s'],
+    ['1798878293550/171',1,14,'0m'],['1798878293550/171',2,7,'8m'],
+    ['1798878293550/171',3,12,'3p'],['1798878293550/171',3,13,'E'],
+    ['1798878293550/342',0,4,'8m'],['1798878293550/342',2,1,'F'],
+    ['1798878293550/342',1,2,'1m'],
+    ['1798878293550/348',2,1,'F'],['1798878293550/351',0,7,'0m',true],
+    ['1798878293550/463',0,7,'0m',true],
+    ['1798878293550/463',1,10,'5s'],['1798878293550/463',1,11,'7p'],
+    ['1798878293550/463',1,14,'1s'],['1798878293550/463',3,12,'4s'],
+    ['1798878293550/463',3,13,'1m'],['1798878293550/463',3,14,'S'],
+  ]) {
+    const path='output/practice-'+file+'.png';
+    if(!existsSync(path)) continue;
+    if (loaded!==path) {
+      frame=loadPng(path);
+      loaded=path;
+    }
+    const pixels=patch(frame,box(seat,index,side,0));
+    if(pixels) model[seat].video[side?'side':'normal'].push({code,pixels});
+  }
   // Calibrated self discards from a normalized 1920x1050 practice window.
   for (const [file,...labels] of [
     ['1798874006267/221',[5,'2m'],[12,'3m'],[13,'7m']],
@@ -196,12 +246,16 @@ export function trainRivers(load) {
   return model;
 }
 
-function match(samples, pixels, limit = 13, margin = 2) {
+function match(samples, pixels, limit = 13, margin = 2, mask = null) {
   let best = Infinity, next = Infinity, code = null;
   if (pixels) for (const sample of samples) {
     let sum = 0;
-    for (let i = 0; i < pixels.length; i++) sum += Math.abs(sample.pixels[i] - pixels[i]);
-    const error = sum / pixels.length;
+    if (mask) {
+      for(const i of mask) sum += Math.abs(sample.pixels[i]-pixels[i]);
+    } else {
+      for (let i = 0; i < pixels.length; i++) sum += Math.abs(sample.pixels[i] - pixels[i]);
+    }
+    const error = sum / (mask ? mask.length : pixels.length);
     if (error < best) {
       if (code !== sample.code) next = best;
       best = error;
@@ -209,6 +263,18 @@ function match(samples, pixels, limit = 13, margin = 2) {
     } else if (code !== sample.code) next = Math.min(next, error);
   }
   return { error: best, margin: next - best, code: best < limit && next - best > margin ? code : null };
+}
+
+// The discard arrow may overlap the previous tile. Its glow is brighter
+// than the white face. Ignore only small saturated regions, never whole rows.
+function underGlow(model,pixels) {
+  const visible=[];
+  for(let i=0;i<pixels.length;i+=3) {
+    if(Math.max(pixels[i],pixels[i+1],pixels[i+2])<239) visible.push(i,i+1,i+2);
+  }
+  if(visible.length<60*3 || visible.length>77*3) return null;
+  const hit=match([...model.normal,...model.video.normal],pixels,10,4,visible);
+  return hit.error<8 || hit.margin>10 ? hit.code : null;
 }
 
 // 交叉檢查時可傳入排除同一方位的樣本。
@@ -276,6 +342,74 @@ function compressedTile(img, [x,y,w,h], seat, samples) {
   return score > 0.80 && score-second > 0.08 ? code : null;
 }
 
+// The shared red 萬 occupies half of each character tile. Compare only
+// the dark numeral above it once the red seal has been verified.
+function numeral(img, [x,y,w,h], seat, samples) {
+  const candidates=new Map();
+  for(let dx=-2;dx<=2;dx++) for(let dy=-1;dy<=1;dy++) {
+    const p=upright(img,[x+dx,y+dy,w,h],seat);
+    let red=0,dark=0;
+    for(let i=0;i<240;i+=3) {
+      if(i>=120 && p[i]-p[i+1]>40 && p[i]-p[i+2]>40) red++;
+      if(i<120 && Math.max(p[i],p[i+1],p[i+2])<150) dark++;
+    }
+    if(red<7 || dark<3) continue;
+    for(const {code,pixels} of samples) {
+      if(!/^[1-9]m$/.test(code)) continue;
+      let dot=0, energy=0;
+      for(let i=3;i<120;i+=3) {
+        if(i%24===0 || i%24===21) continue;
+        const a=Math.max(0,215-p[i]), b=Math.max(0,215-pixels[i]);
+        dot+=a*b;
+        energy+=a*a+b*b;
+      }
+      const score=2*dot/(energy||1);
+      if(score>(candidates.get(code)||0)) candidates.set(code,score);
+    }
+  }
+  const ranked=[...candidates].sort((a,b)=>b[1]-a[1]);
+  if(ranked.length<2) return null;
+  const [[code,score],[second,other]]=ranked;
+  if(score>=0.95 && score-other>=(score>=0.975 ? 0.035 : 0.045)) return code;
+  // When 二 and 三 blur together at 8x10, sample the original sloping
+  // brush strokes. 二 has a clean gap separating two broad strokes.
+  if(seat%2 && other>=0.94 && [code,second].sort().join('')==='2m3m') {
+    const rows=[];
+    for(let j=3;j<=16;j++) {
+      let count=0;
+      for(let i=3;i<h-3;i++) {
+        const v=j-Math.round((i-8)*0.4);
+        const px=x+(seat===1?v:w-1-v), py=y+(seat===1?h-1-i:i);
+        const p=((365+py)*img.width+240+px)*4;
+        if(Math.max(img.data[p],img.data[p+1],img.data[p+2])<145) count++;
+      }
+      rows.push(count);
+    }
+    const bands=rows.map(n=>n>=4?'#':n===0?'_':'.').join('');
+    if(/^[._]*#{2,}[._]*_[._]*#{2,}[._]*$/.test(bands)
+      && rows.reduce((a,b)=>a+b,0)<40) return '2m';
+  }
+  return null;
+}
+
+// A normal five of circles has four grey pips and one red centre.
+// Require ink in all four corners to exclude diagonal threes.
+function selfFiveCircles(img,[x,y,w,h]) {
+  const corners=[0,0,0,0];
+  let centre=0, outside=0;
+  for(let j=2;j<h-1;j++) for(let i=2;i<w-3;i++) {
+    const p=((365+y+j)*img.width+240+x+i)*4;
+    const r=img.data[p],g=img.data[p+1],b=img.data[p+2];
+    if(r-g>45 && r-b>45) {
+      if(Math.abs(i-13)<=6 && Math.abs(j-14)<=4) centre++;
+      else outside++;
+    }
+    if(Math.abs(i-13)>=4 && Math.abs(j-14)>=5 && Math.max(r,g,b)<158)
+      corners[Number(j>14)*2+Number(i>13)]++;
+  }
+  return centre>=18 && outside<5 && corners.every(n=>n>=20);
+}
+
 function river(img, seat, model, faces) {
   const tiles = [];
   let shift = 0, declared = false;
@@ -335,10 +469,27 @@ function river(img, seat, model, faces) {
     if (img.video) {
       const ref = match(model.video.normal,pixels,9,3);
       if (ref.code && (!code || ref.error+2 < normal.error)) code = ref.code;
+      if (!code) code=underGlow(model,pixels);
     }
     if (!code) code = matchUpright(model.shared, upright(img, rect, seat)).code;
     if (!code) code = nearby(img, rect, seat, model.shared);
     if (!code && img.video) code = compressedTile(img, rect, seat, model.shared);
+    if (!code && img.video && seat===0 && selfFiveCircles(img,rect)) code='5p';
+    // Red five circles can be clipped at the right edge by perspective.
+    // Require all five red pips and clear space between the outer pairs.
+    if (!code && img.video && seat===1 && rect[2]===33) {
+      const red=(dx,dy)=>{
+        const p=((365+rect[1]+dy)*img.width+240+rect[0]+dx)*4;
+        return img.data[p]-img.data[p+1]>40 && img.data[p]-img.data[p+2]>40;
+      };
+      for(let cx=12;cx<=21;cx++) {
+        const pip=(x,y)=>[-1,0,1].filter(d=>red(x+d,y)).length>=2;
+        if(pip(cx,8) && [cx-9,cx+9].every(x=>pip(x,4)&&pip(x,12)&&!pip(x,8))) {
+          code='0p';
+          break;
+        }
+      }
+    }
     if (!code && faces) {
       const guess = projectRiver(img, seat, rect, faces);
       if (guess.score > 0.82 && guess.margin > 0.07) code = guess.code;
@@ -358,6 +509,7 @@ function river(img, seat, model, faces) {
       }
       if(!middle && left>=4 && right>=4) code='8m';
     }
+    if(!code && img.video) code=numeral(img,rect,seat,model.shared);
     tiles.push({ code, riichi: false });
   }
   return tiles;

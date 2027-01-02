@@ -83,13 +83,17 @@ export function inferGroup(img, seat, start, faces) {
 
 // 以手牌筆畫做比對，供沒有同家牌河樣本的牌使用。
 export function projectRiver(img, seat, [x,y,w,h], faces) {
+  return projectFace(img, seat, [240+x,365+y,w,h], faces);
+}
+
+export function projectFace(img, seat, [x,y,w,h], faces) {
   const scores = new Map();
   for (const dx of [-1,0,1]) for (const dy of [-1,0,1]) {
     const patch = new Uint8Array(480);
     for (let j=0, n=0; j<16; j++) for (let i=0; i<10; i++) {
       const u = 0.04 + (i+0.5)*0.092, v = (j+0.5)/16;
       const a = [u,v,1-u,1-v][seat], b = [v,1-u,1-v,u][seat];
-      const p = ((365+y+dy+Math.floor(h*b))*img.width + 240+x+dx+Math.floor(w*a))*4;
+      const p = ((y+dy+Math.floor(h*b))*img.width + x+dx+Math.floor(w*a))*4;
       const q = p+img.width*4;
       for(let c=0;c<3;c++) patch[n++] = (img.data[p+c]+img.data[p+c+4]+img.data[q+c]+img.data[q+c+4])/4;
     }

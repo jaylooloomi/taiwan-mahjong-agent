@@ -28,7 +28,7 @@ export function readTable(img, model) {
   const status = readStatus(img, model.status), actions = readActions(img, model.actions);
   if (status.unknown && !img.video) return { status, actions };
   const rivers = readRivers(img, model.rivers, model.faces);
-  const reactingTo = actions.phase === 'claim' && status.turn !== 'self' ? status.turn : null;
+  const reactingTo = ['claim','kong','win'].includes(actions.phase) && status.turn !== 'self' ? status.turn : null;
   const last = locateLast(img, rivers, model.last, reactingTo);
   if (last) {
     // 最後一張的綠色外框偶爾會延伸到下一格。只去掉指標後方的空白候選。
@@ -37,7 +37,7 @@ export function readTable(img, model) {
     line[last.index].code = last.code;
   }
   return {
-    status, actions, last, ...readHand(img, model.hand),
+    status, actions, last, ...readHand(img, model.hand, model.faces),
     rivers, melds: readMelds(img, model.melds, model.faces),
   };
 }

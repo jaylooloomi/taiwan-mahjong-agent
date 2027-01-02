@@ -6,7 +6,7 @@ export function rememberCall(before,a) {
   const from=['self','right','opposite','left'].indexOf(before.last?.seat);
   if(!['chow','pong','kong'].includes(a.type) || !a.consume?.length) return;
   const groups=before.melds.self;
-  if(groups.some(m=>!m?.tiles) || groups.length*3+before.hand.length!==13) return;
+  if(!Array.isArray(groups) || groups.some(m=>!m?.tiles) || groups.length*3+before.hand.length!==13) return;
   if(a.consume.length===4) {
     return [...groups,{type:'kong',kong:'concealed',tiles:['back',a.tile,a.tile,'back'],called:null,from:null}];
   }

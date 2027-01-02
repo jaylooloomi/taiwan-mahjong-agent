@@ -55,3 +55,16 @@ test('recorded practice three-way 7s chow', async t=>{
     assert.equal(selectChoice(load(50),before,a,m),null);
   }
 });
+test('two-way 3m chow distinguishes the shared 2m', async t=>{
+  const {existsSync}=await import('node:fs');
+  const dir='output/practice-1798877507285/';
+  if(!existsSync(dir+'169.png') || !existsSync(dir+'217.png')) return t.skip();
+  const {loadPng}=await import('../scripts/majsoul/png.js');
+  const {makeFaces}=await import('../scripts/majsoul/faces.js');
+  const {train}=await import('../scripts/read-majsoul.js');
+  const m={faces:makeFaces(train())}, img=loadPng(dir+'217.png');
+  const before={hand:['1m','2m','4m'].map(code=>({code})),last:{code:'3m',seat:'left'}};
+  for(const [consume,x] of [[['1m','2m'],387],[['2m','4m'],483]]) {
+    assert.deepEqual(selectChoice(img,before,{type:'chow',tile:'3m',consume},m),[x,669]);
+  }
+});

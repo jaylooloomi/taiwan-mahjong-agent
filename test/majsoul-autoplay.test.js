@@ -66,3 +66,8 @@ test('win button and score transition from recorded game',async t=>{
   assert.equal(a.type,'win');
   assert.equal(verified(at(465),at(485),a),true);
 });
+test('a fresh draw offering riichi verifies a pass on another player’s discard',()=>{
+  const after={clock:true,status:{turn:'self'},draw:tile('6m'),actions:{buttons:[{type:'ready'},{type:'pass'}]}};
+  assert.equal(verified({status:{turn:'left'}},after,{type:'pass'}),true);
+  assert.equal(verified(after,after,{type:'pass'}),false);
+});

@@ -148,6 +148,85 @@ test('practice distinguishes 8m, 3m and sideways riichi 7m', {
 });
 
 const practice3 = 'output/practice-1798875301579/';
+const practice6 = 'output/practice-1798877186817/';
+const practice7 = 'output/practice-1798877507285/';
+const numeralFrames = 'output/practice-1798878049411/';
+const readyFrames = 'output/practice-1798878155628/';
+const winFrames='output/practice-1798878293550/';
+test('normal five circles and red riichi tile at two win prompts', {
+  skip: !existsSync(root) || ![77,171,351,463].every(i=>existsSync(winFrames+i+'.png')),
+}, () => {
+  const files = readdirSync(root).filter(f=>f.endsWith('.png')).sort();
+  const model = trainRivers(i => loadPng(root + files[i]));
+  const read = i => readRivers({...loadPng(winFrames+i+'.png'),video:true},model);
+  assert.equal(read(77).self[1].code,'5p');
+  assert.equal(read(171).right.at(-1).code,'0m');
+  const win=read(463);
+  assert.deepEqual(win.self[7],{code:'0m',riichi:true});
+  assert.deepEqual(win.self.slice(8).map(t=>t.code),'9s 4m 6p E 1p 3p 3p'.split(' '));
+  assert.equal(win.left.at(-1).code,'S');
+});
+test('river arrows, hover and sideways 3s remain readable across riichi', {
+  skip: !existsSync(root) || ![33,102,108].every(i=>existsSync(numeralFrames+i+'.png')) ||
+    ![4,11,20].every(i=>existsSync(readyFrames+i+'.png')),
+}, () => {
+  const files = readdirSync(root).filter(f=>f.endsWith('.png')).sort();
+  const model = trainRivers(i => loadPng(root + files[i]));
+  const read = path => readRivers({...loadPng(path+'.png'),video:true},model);
+  assert.equal(read(numeralFrames+33).left[0].code,'S');
+  assert.equal(read(numeralFrames+102).left[4].code,'6p');
+  const hover=read(numeralFrames+108);
+  assert.equal(hover.self[1].code,'E');
+  assert.equal(hover.right[3].code,'E');
+  const ready=read(readyFrames+20);
+  assert.equal(ready.self.length,8);
+  assert.deepEqual(ready.self[7],{code:'3s',riichi:true});
+  assert.equal(ready.right[7].code,'6m');
+  assert.equal(ready.left[7].code,'2s');
+});
+test('practice river distinguishes 二 三 五 六 八 by numeral strokes', {
+  skip: !existsSync(root) || ![75,123,180].every(i=>existsSync(numeralFrames+i+'.png')),
+}, () => {
+  const files = readdirSync(root).filter(f=>f.endsWith('.png')).sort();
+  const model = trainRivers(i => loadPng(root + files[i]));
+  for(const i of [75,123,180]) {
+    const rivers=readRivers({...loadPng(numeralFrames+i+'.png'),video:true},model);
+    for(const [seat,codes] of Object.entries({
+      self:'P E N 9s W 5m E',right:'F 2m F E 1s C 6p',
+      opposite:'4m P 8m 6m 9m 3p 5m',left:'S 2s 1p 3m 6p 9s 8s',
+    })) assert.deepEqual(rivers[seat].map(t=>t.code),codes.split(' ').slice(0,i===75?4:7),i+' '+seat);
+  }
+});
+test('practice reads opposite 2m at row end and 6s under the discard arrow', {
+  skip: !existsSync(root) || ![135,158,169,217].every(i=>existsSync(practice7+i+'.png')),
+}, () => {
+  const files = readdirSync(root).filter(f=>f.endsWith('.png')).sort();
+  const model = trainRivers(i => loadPng(root + files[i]));
+  const frame = i => readRivers({...loadPng(practice7+i+'.png'),video:true},model);
+  assert.equal(frame(135).opposite[5].code,'2m');
+  const rivers=frame(169);
+  for(const [seat,codes] of Object.entries({
+    self:'W C N F 8s E S S 2s 7s',
+    right:'9s N F 8s 1m 2p 6s 3s 3p 5s',
+    opposite:'F 4m 1s E 1s 2m 7p 9m 1s',
+    left:'W 5p 3s S 7p N 9m E 6s 3m',
+  })) assert.deepEqual(rivers[seat].map(t=>t.code),codes.split(' '),seat);
+});
+test('practice reads opposite 2m from first row through third-row discards', {
+  skip: !existsSync(root) || ![35,78,221].every(i=>existsSync(practice6+i+'.png')),
+}, () => {
+  const files = readdirSync(root).filter(f=>f.endsWith('.png')).sort();
+  const model = trainRivers(i => loadPng(root + files[i]));
+  const frame = i => readRivers({...loadPng(practice6+i+'.png'),video:true},model);
+  assert.deepEqual(frame(35).opposite.map(t=>t.code), ['F','2m']);
+  const rivers=frame(221);
+  for(const [seat,codes] of Object.entries({
+    self:'N C S 4s 3m 3s 9p W 7s C W 1p 2s 1p',
+    right:'F 8s S 2p N W 1m E P 1m C 7s 2s',
+    opposite:'F 2m P F 9m S C 1p 9m P 9p 7s',
+    left:'S W N 2s E 8p F E 9p 4p 2p 4m',
+  })) assert.deepEqual(rivers[seat].map(t=>t.code),codes.split(' '),seat);
+});
 test('practice river reads the visible discards even after an opponent claims 9p', {
   skip: !existsSync(root) || ![213,233,43].every(i=>existsSync(practice3+i+'.png')),
 }, () => {

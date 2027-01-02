@@ -39,15 +39,38 @@ function identify(img, rect, seat, model) {
 
 // 出牌指標在牌面上方閃爍。綠光外框和倒三角的亮度會交替變化。
 function marker(img, [x,y,w,h]) {
-  let glow = 0, arrow = 0;
+  let glow = 0, arrow = 0, bright = 0;
   for (let j = -16; j < h + 20; j++) for (let i = -11; i < w + 11; i++) {
     const p = ((y + j) * img.width + x + i) * 4;
     const r = img.data[p], g = img.data[p + 1], b = img.data[p + 2];
     if (j >= -16 && j < -4 && Math.abs(i - w / 2) <= 8) {
       if (g > 230 && g > b + 14 && g >= r - 2 && r > 135) arrow++;
-    } else if (j >= 0 && (i < 0 || i >= w || j > h + 4) && g > 168 && g > r + 10 && g > b + 9) glow++;
+    } else if (j >= 0 && (i < 0 || i >= w || j > h + 4) && g > 168 && g > r + 10 && g > b + 9) {
+      glow++;
+      if (g>200 && g>b+20) bright++;
+    }
   }
-  return { arrow, glow };
+  return { arrow, glow, bright };
+}
+
+// During the pulse minimum the arrow is translucent against the blue mat.
+// Require a narrowing triangle with blue pixels on both sides and below.
+function fadedArrow(img, [x,y,w]) {
+  function tint(dx,dy) {
+    const p = ((y+dy)*img.width+x+Math.floor(w/2)+dx)*4;
+    const [r,g,b] = img.data.subarray(p,p+3);
+    return b>=120 && b<160 && g>90 && g-r>=33;
+  }
+  for(let cx=-9;cx<=9;cx++) for(let top=-14;top<=-10;top++) {
+    let hits=0;
+    for(let row=0;row<6;row++) {
+      const radius=6-row;
+      if(tint(cx-radius-3,top+row)||tint(cx+radius+3,top+row)) break;
+      for(let i=1-radius;i<radius;i++) if(tint(cx+i,top+row)) hits++;
+      if(row===5 && hits>=32 && !tint(cx,top+9)) return true;
+    }
+  }
+  return false;
 }
 
 export function locateLast(img, rivers, model = [], reactingTo = null) {
@@ -60,9 +83,12 @@ export function locateLast(img, rivers, model = [], reactingTo = null) {
     if (!tiles?.length || tiles.length > 18) continue;
     while (tiles.length > 1 && !tiles.at(-1).code && !identify(img, bounds(i, tiles), i, model)) tiles = tiles.slice(0, -1);
     const rect = bounds(i, tiles);
-    const {arrow, glow} = marker(img, rect);
+    const {arrow, glow, bright} = marker(img, rect);
     const code = tiles.at(-1).code ?? identify(img, rect, i, model);
-    if (arrow >= 20 || glow >= (reactingTo ? 30 : 60) || (arrow >= 10 && glow >= 20)) candidates.push({ seat, code, index: tiles.length - 1 });
+    // A nearby bamboo tile can produce many green pixels but no bright rim.
+    if (arrow >= 20 || (glow >= (reactingTo ? 30 : 60) && (!img.video || bright >= 4)) || (arrow >= 10 && glow >= 20)
+      || (img.video && reactingTo && tiles.length === rivers[seat].length && fadedArrow(img,rect)))
+      candidates.push({ seat, code, index: tiles.length - 1 });
   }
   return candidates.length === 1 && candidates[0].code ? candidates[0] : null;
 }

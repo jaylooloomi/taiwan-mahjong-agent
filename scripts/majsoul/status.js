@@ -68,6 +68,25 @@ export function trainStatus(load) {
   tens.samples.push([7, pixels(cache.get(60) ?? load(60), [473, 502, 10, 11], 1)]);
   const deposits = templates([56, 361, 14, 18], 1, 22, digits([0, 400]));
   const videoTens = { ...tens, samples: [...tens.samples] };
+  const ones = templates([473, 502, 11, 11], 1, 20, digits([50, 45, 40, 35, 30, 20, 10, 60, 0, 55]));
+  const videoOnes = { ...ones, samples: [...ones.samples] };
+  // Normalization changes thin strokes in both digit positions. Sample each
+  // digit once per position without changing the native capture templates.
+  const seenTens = new Set(), seenOnes = new Set();
+  for (const [frame, count] of [[5,68],[38,59],[104,45],[167,32],[187,27],[219,19],
+    [200,24],[23,63],[176,30],[64,56],[169,31]]) {
+    const file = 'output/practice-1798877186817/'+frame+'.png';
+    if (!existsSync(file)) continue;
+    const img = loadPng(file);
+    for (const [target, seen, digit] of [[videoTens, seenTens, Math.floor(count/10)], [videoOnes, seenOnes, count%10]]) {
+      if (seen.has(digit)) continue;
+      target.samples.push([digit, pixels(img, target.box, 1)]);
+      seen.add(digit);
+    }
+  }
+  // The wall displays a leading zero below ten tiles (08).
+  const leadingZero = 'output/practice-1798877726558/37.png';
+  if (existsSync(leadingZero)) videoTens.samples.push([0, pixels(loadPng(leadingZero), tens.box, 1)]);
   const videoDeposits = { ...deposits, samples: [...deposits.samples] };
   const folder = 'output/majsoul-video/BV1BUwcz4EkU-20270102-050736-529155/review/';
   if (existsSync(folder+'0000169500ms.png')) {
@@ -78,6 +97,30 @@ export function trainStatus(load) {
   }
   // Video-only score crops. Each seat must match independently, even in sanma.
   const videoScores = scoreBoxes.map(box => ({ box, channel:0, limit:10, samples:[] }));
+  // Independently labeled, normalized practice crops. Keep these separate from
+  // the native-size templates, and deduplicate scores before margin checks.
+  const practiceGlyphs=[];
+  for(const [file,values] of [
+    ['1798873928058/0',[24000,24000,28000,24000]],
+    ['1798874543464/3',[25000,25000,25000,25000]],
+    ['1798874872384/64',[25000,22000,26000,26000]],
+    ['1798875026605/239',[25000,22000,26000,25000]],
+    ['1798875301579/224',[25000,25000,24000,25000]],
+    ['1798876216244/138',[23500,25500,23500,26500]],
+    ['1798876216244/335',[22200,27800,23500,26500]],
+    ['1798876216244/514',[22200,27800,22500,26500]],
+    ['1798876216244/602',[21200,26800,25500,25500]],
+    ['1798877843354/18',[24000,24000,24000,28000]],
+  ]) {
+    const path='output/practice-'+file+'.png';
+    if(!existsSync(path)) continue;
+    const img=loadPng(path);
+    values.forEach((value,i)=>{
+      const samples=videoScores[i].samples;
+      if(!samples.some(([n])=>n===value)) samples.push([value,pixels(img,scoreBoxes[i],0)]);
+      Array.from(String(value),Number).forEach((digit,j)=>practiceGlyphs.push([digit,glyph(img,i,j)]));
+    });
+  }
   const clips = 'BV1yVDjBLEv7-20270102-050816-778317';
   const southClip = 'BV1pv411C7rq-20270102-050736-504845';
   for (const [dir,time,labels] of [
@@ -93,10 +136,10 @@ export function trainStatus(load) {
     labels.forEach((label,i) => videoScores[i].samples.push([label,pixels(frame,scoreBoxes[i],0)]));
   }
   return {
-    glyphs, videoScores,
+    glyphs, videoScores, practiceGlyphs,
     // 數字位置有半像素差，十位與個位各自建樣。
     tens, videoTens, videoDeposits,
-    ones: templates([473, 502, 11, 11], 1, 20, digits([50, 45, 40, 35, 30, 20, 10, 60, 0, 55])),
+    ones, videoOnes,
     roundWind, round: templates([459, 482, 26, 15], 1, 16, rounds),
     winds: windBoxes.map(box => templates(box, 1, 18, rounds)),
     deposits,
@@ -169,11 +212,12 @@ export function readStatus(img, model) {
   const read = spec => match(img, spec);
   const handNumber = read(model.round), roundWind = read(model.roundWind);
   if (handNumber === null || roundWind === null) return { unknown: 'table' };
-  const tens = read(img.video ? model.videoTens : model.tens), ones = read(model.ones);
+  const tens = read(img.video ? model.videoTens : model.tens), ones = read(img.video ? model.videoOnes ?? model.ones : model.ones);
   const deposits = read(img.video ? model.videoDeposits : model.deposits), honba = read(model.honba);
   const three = img.video && blankSeat(img, scoreBoxes[3]) && blankSeat(img, windBoxes[3]) &&
       scoreBoxes.slice(0,3).every(box => !blankSeat(img,box));
   const score = i => (img.video ? read(model.videoScores[i]) : null) ??
+    (img.video && !three ? readScore(img,i,model.practiceGlyphs) : null) ??
     read(model.points[i]) ?? readScore(img, i, model.glyphs);
   if (three) {
     const wall = tens === null || ones === null ? null : tens*10+ones;

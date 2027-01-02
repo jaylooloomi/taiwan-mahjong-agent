@@ -2,10 +2,37 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { loadPng } from '../platform/png.js';
-import { readLast, trainLast } from '../scripts/majsoul/last.js';
+import { locateLast, readLast, trainLast } from '../scripts/majsoul/last.js';
+import { trainTable } from '../scripts/majsoul/table.js';
 import { readRivers, trainRivers } from '../scripts/majsoul/rivers.js';
 
 const dir = 'output/majsoul/2027-01-01T16-19-23.852Z/';
+const prompts = [
+  [91,'left',9,'8m'], [101,'right',8,'0p'], [167,'left',2,'2m'],
+  [500,'left',14,'6s'], [807,'opposite',13,'8m'],
+];
+const practice = i => 'output/practice-'+(i<150?'1798876086195':'1798876216244')+'/'+i+'.png';
+const late = 'output/practice-1798877726558/';
+test('上家第三列九萬和鄰近索子綠色花紋的區分', {
+  skip: !existsSync(dir) || ![0,8,50,59].every(i=>existsSync(late+i+'.png')),
+}, () => {
+  const model=trainTable();
+  const read = (i,seat) => {
+    const img={...loadPng(late+i+'.png'),video:true};
+    return locateLast(img,readRivers(img,model.rivers,model.faces),model.last,seat);
+  };
+  assert.deepEqual(read(0,'left'),{seat:'left',index:12,code:'9m'});
+  assert.equal(read(8),null);
+  assert.equal(read(59),null);
+});
+test('人機吃碰槓提示辨識淡色箭頭與赤五筒', {skip: !prompts.every(([i])=>existsSync(practice(i)))}, () => {
+  const model=trainTable();
+  for(const [i,seat,index,code] of prompts) {
+    const img={...loadPng(practice(i)),video:true};
+    const rivers=readRivers(img,model.rivers,model.faces);
+    assert.deepEqual(locateLast(img,rivers,model.last,seat),{seat,index,code},String(i));
+  }
+});
 test('無可見指標時不從牌河長度猜測出牌家', () => {
   assert.equal(readLast({ width: 929, height: 1022, data: new Uint8Array(929 * 1022 * 4) },
     { left: [{ code: 'E' }] }), null);
