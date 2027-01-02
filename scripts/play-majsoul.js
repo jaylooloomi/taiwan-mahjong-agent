@@ -66,6 +66,19 @@ try {
       continue;
     }
     f.clock=timer(img);
+    if(process.argv.includes("--practice") && !hover && !pending && f.clock && f.unknown==='moving' && f.status.turn==='self' && !i)
+      await screen.send(`practiceHover ${win.hwnd} 930 750 ${win.title}`);
+    if(hover?.before.afterCall && f.unknown==='moving' && f.clock && f.status.turn==='self' &&
+       f.rivers.self.length===hover.before.rivers.self.length && !f.actions.buttons.length){
+      // Compare the raised tile against its original position, 23 pixels lower.
+      const x=Math.round((hover.point[0]-135)*929/1651);
+      let d=0,n=0;
+      for(let j=725;j<790;j+=2)for(let u=110;u<110+hover.before.hand.length*46;u+=2){if(j<746 && Math.abs(u-x)>=20)continue;
+        const p=(j*929+u)*4;
+        for(let c=0;c<3;c++){d+=Math.abs(img.data[p+c]-hover.img.data[p+c+(Math.abs(u-x)<20?23*929*4:0)]||0);n++}
+      }
+      if(d/n<15){f.hand=hover.before.hand;f.afterCall=true;f.unknown=undefined}
+    }
     memory.observe(f);
     const {roundWind,handNumber,honba,turn}=f.status;
     const id=[roundWind,handNumber,honba].join();
@@ -114,7 +127,7 @@ try {
           const point=[Math.round(rect[0]+u*rect[2]/929),Math.round(rect[1]+(v-294)*rect[3]/523)];
           if(pending.target!==point.join()) {
             pending.target=point.join();
-            await screen.send(`hover ${win.hwnd} ${point.join(' ')} ${win.title}`);
+            await screen.send(`practiceHover ${win.hwnd} ${point.join(' ')} ${win.title}`);
           } else {
             save(); log({selection:pending.action.consume,point,frame:i});
             await screen.send(`hoverClick ${win.hwnd} ${point.join(' ')} ${win.title}`);
@@ -126,6 +139,13 @@ try {
       const observed=river[pending.f.rivers.self.length];
       if(pending.action.type==='discard' && river.length>pending.f.rivers.self.length+1 && !turn) continue;
       if(pending.action.type==='discard' && observed && observed!==pending.action.tile) {
+        const hand=[...pending.f.hand,pending.f.draw].filter(Boolean).map(t=>t.code);
+        const idx=hand.indexOf(pending.action.tile);
+        if(idx>=0) hand.splice(idx,1);
+        if(idx>=0 && !f.draw && turn && turn!=='self' && hand.sort().join()===f.hand?.map(t=>t.code).sort().join()){
+          log({verified:pending.action,via:'hand',observed,frame:i});
+          prior=pending.action;pending=null;last=Date.now();previous=declaration=null;continue;
+        }
         if(pending.conflict!==observed) {pending.conflict=observed; continue;}
         save(); log({stop:'discard mismatch',observed,unverified:pending.action}); break;
       }
@@ -154,9 +174,9 @@ try {
       // Never send an input to another window. Retry from a new observation
       // after a transient focus loss, within the normal progress deadline.
       try {
-        await screen.send(`hover ${win.hwnd} 930 750 ${win.title}`);
+        await screen.send(`practiceHover ${win.hwnd} 930 750 ${win.title}`);
         await sleep(130);
-        await screen.send(`hover ${win.hwnd} ${point.join(' ')} ${win.title}`);
+        await screen.send(`practiceHover ${win.hwnd} ${point.join(' ')} ${win.title}`);
       } catch (error) {
         if (!error.message.endsWith('err focus')) throw error;
         if(previous) log({paused:'focus',frame:i});
@@ -164,7 +184,7 @@ try {
         await sleep(750);
         continue;
       }
-      hover={state,action,before:f};
+      hover={state,action,before:f,point,img};
       continue;
     }
     const x=Math.round((point[0]-135)*929/1651);
@@ -176,10 +196,12 @@ try {
     log({action,point,river,frame:i,id,hand:f.hand?.map(t=>t.code),draw:f.draw?.code,
       indicators:f.indicators,points:f.status.points,remaining:f.status.remaining,
       gaps:Object.fromEntries(Object.entries(f.rivers).map(([s,r])=>[s,r.filter(t=>!t?.code).length]))});
-    await screen.send(`hoverClick ${win.hwnd} ${point.join(' ')} ${win.title}`);
+    try {await screen.send(`hoverClick ${win.hwnd} ${point.join(' ')} ${win.title}`);}
+    catch(e){if(!/err (focus|cursor)$/.test(e.message))throw e;log({blocked:true,frame:i});previous=null;continue}
     // Clear blue highlighting before reading the river or the next draw.
     await sleep(300);
-    await screen.send(`hover ${win.hwnd} 930 750 ${win.title}`);
+    try { await screen.send(`practiceHover ${win.hwnd} 930 750 ${win.title}`); }
+    catch(e) { if(!e.message.endsWith('err focus')) throw e; log({paused:'postclick focus'}) }
     pending={action,f:before}; last=Date.now();
   }
 } finally { screen.close(); }
