@@ -46,3 +46,18 @@ test('用 Google 登入的帳號會記住；要登入時也換得過去，別的
   a.add('二'); a.add('三'); a.setLogin('2', true); a.setLogin('3', true); a.setGoogle('3');
   assert.deepEqual([open().google('3'), open().google('2'), open().after('1')], [true, false, ['3']]);
 });
+
+test('舊版程式存檔把記號洗掉也還記得，已經開著的程式也讀得到；刪掉帳號就一起忘記', (t) => {
+  const base = mkdtempSync(path.join(tmpdir(), 'google-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const open = () => createAccounts({ base, usual: false }).of('godcome'), a = open();
+  a.add('二');
+  const running = open();
+  a.setGoogle('2');
+  assert.equal(running.google('2'), true, '先開著的程式');
+  // running 手上的帳號清單沒有記號，存檔就像舊版程式那樣洗掉
+  running.rename('1', '一');
+  assert.deepEqual([open().google('2'), open().google('1')], [true, false]);
+  open().remove('2');
+  assert.equal(open().google('2'), false);
+});
