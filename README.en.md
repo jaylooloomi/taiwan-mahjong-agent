@@ -44,7 +44,7 @@ Pick a game, pick an account, press Start. It finds a table, reads the tiles and
 - **Out of coins? Next account.** It marks the account as finished for today, closes the window and carries on with the next one. Accounts that need to sign in are skipped (Google sign-ins are restored automatically while that browser is still signed in to Google), and when none are left it returns to the menu.
 - **Stop when you are up.** Set a daily target per account in the menu. Once an account is up that much since its first hand of the day, it finishes the match and moves on to the next account still below target. When none are left, it closes the game and returns to the menu.
 - **Go big or stay small.** It picks a table that fits your coins, and picks again after every match.
-- **Works behind other windows.** The game window can be fully covered, and your mouse stays yours.
+- **Works behind other windows.** The game window can be fully covered, and your mouse stays yours. The dedicated game browser is muted.
 - **It never spends money.** Top-up and purchase buttons are always left alone.
 - **Three languages.** The menu speaks 中文, English and 日本語.
 

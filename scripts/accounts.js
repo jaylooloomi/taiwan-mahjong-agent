@@ -33,7 +33,7 @@ export const dayOf = (now = new Date()) => { const d = new Date(now); d.setHours
 
 /** @param {{base?:string, usual?:boolean, today?:() => string}} [o] base：放在哪（測試用）；usual：能不能用平常的瀏覽器 */
 export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = {}) {
-  const dir = path.dirname(profileDir(base)), file = path.join(dir, 'accounts.json');
+  const dir = path.dirname(profileDir(base)), file = path.join(dir, 'accounts.json'), googleFile = path.join(dir, 'google.json');
   /** next：下一個新帳號的 id，刪掉的不再用（不然新帳號會沿用舊的登入狀態）；gone：刪掉了、登入資料還沒清的；last：上次開的是哪個遊戲；lang：選單用哪種語言，沒選過照瀏覽器的；goal：每天賺多少就收工，沒寫是不限 @type {{last:string, lang?:string, goal?:number, games:Record<string, {last:string|null, next?:number, list:Account[]}>, gone:{site:string, id:string}[]}} */
   const state = { last: FIRST, games: {}, gone: [] };
   try {
@@ -48,6 +48,11 @@ export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = 
     }
   } catch { /* 第一次用，或檔案壞了：從一個帳號開始 */ }
   const save = () => { mkdirSync(dir, { recursive: true }); writeFileSync(`${file}.tmp`, JSON.stringify(state)); renameSync(`${file}.tmp`, file); };
+
+  // 哪些帳號用 Google 登入另外存一份、每次都重讀：別的 worktree 的舊版程式不認得這個欄位，存 accounts.json 時會洗掉，自動登入就沒了
+  /** @returns {string[]} */
+  const googles = () => { try { const list = JSON.parse(readFileSync(googleFile, 'utf8')); return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+  const saveGoogles = (/** @type {string[]} */ list) => { mkdirSync(dir, { recursive: true }); writeFileSync(`${googleFile}.tmp`, JSON.stringify(list)); renameSync(`${googleFile}.tmp`, googleFile); };
 
   // 刪掉的帳號：這時候選單還沒開，清掉它的登入資料；還開著的刪不掉，下次再清
   if (state.gone.length) {
@@ -73,11 +78,11 @@ export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = 
     /** 要先登入嗎；不知道的（以前就有的帳號）當作不用 @param {string} id */
     const needsLogin = (id) => game.list.some((a) => a.id === id && a.login === true);
     /** 用 Google 登入的嗎：登入不在了可以自己按回來 @param {string} id */
-    const google = (id) => game.list.some((a) => a.id === id && a.google === true);
+    const google = (id) => game.list.some((a) => a.id === id && (a.google === true || googles().includes(`${site}/${id}`)));
     return {
       all, isOut, needsLogin, google,
       /** 記下這個帳號是用 Google 登入的 @param {string} id */
-      setGoogle(id) { const a = game.list.find((x) => x.id === id); if (a && !a.google) { a.google = true; save(); } },
+      setGoogle(id) { const a = game.list.find((x) => x.id === id); if (!a) return; const key = `${site}/${id}`, list = googles(); if (!list.includes(key)) saveGoogles([...list, key]); if (!a.google) { a.google = true; save(); } },
       /** 上次看到的寄幣；沒打過是 null @param {string} id @returns {number|null} */
       coins: (id) => readCoins(coinsFile(base))[keyOf(site, profileFor(site, id, base))] ?? null,
       /** 記下要不要先登入 @param {string} id @param {boolean} need */
@@ -110,6 +115,8 @@ export function createAccounts({ base, usual = chromeAwake(), today = dayOf } = 
         game.next = Math.max(game.next ?? 1, 1 + Math.max(...game.list.map((x) => Number(x.id))));
         game.list = game.list.filter((x) => x !== a); state.gone.push({ site, id: a.id });
         save();
+        const key = `${site}/${a.id}`, list = googles();
+        if (list.includes(key)) saveGoogles(list.filter((x) => x !== key));
         return { id: a.id };
       },
       /** @param {unknown} id @param {unknown} said @returns {Account|{error:string}} */

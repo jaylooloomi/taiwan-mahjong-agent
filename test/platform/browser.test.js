@@ -37,3 +37,8 @@ test('live.js：會停止更新的視窗蓋住照樣不點；不會停的才繼�
   assert.match(code, /covered = seen \? 0 : covered \+ 1;/);
   assert.match(code, /if \(!\(awake && hidden\)\) void overlay\?\.show/);
 });
+
+test('遊戲專用的瀏覽器（台麻、日麻都是）靜音；平常用的瀏覽器不動', () => {
+  assert.ok(windowArgs('https://example.com/', 'P').includes('--mute-audio'));
+  assert.ok(!windowArgs('https://example.com/', null).includes('--mute-audio'));
+});

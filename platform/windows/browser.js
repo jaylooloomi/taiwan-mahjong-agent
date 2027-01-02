@@ -17,7 +17,9 @@ export const findBrowser = () => BROWSERS.find((p) => existsSync(p));
 
 /** 關掉「視窗看不到就停止更新」：整個蓋住也照常更新、收得到點擊。只有第一次啟動時有用，所以要用自己的設定檔，不能沿用已經開著的瀏覽器 */
 const AWAKE = '--disable-backgrounding-occluded-windows';
-const FLAGS = [AWAKE, '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--no-first-run', '--no-default-browser-check'];
+/** 遊戲專用的瀏覽器整個靜音；平常用的瀏覽器不動。跟上面一樣，第一次啟動時才有用 */
+const MUTE = '--mute-audio';
+const FLAGS = [AWAKE, MUTE, '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--no-first-run', '--no-default-browser-check'];
 /** Chrome 的系統設定 WindowOcclusionEnabled＝0：平常用的 Chrome 蓋住也不停止更新。要管理員權限才能加，程式只看有沒有，不自己改 */
 const POLICY = ['HKLM\\SOFTWARE\\Policies\\Google\\Chrome', '/v', 'WindowOcclusionEnabled'];
 /** reg query 印出來的是不是「關掉」 @param {string} text */
