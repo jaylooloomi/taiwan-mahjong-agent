@@ -28,7 +28,13 @@ test('兩個沙盒分開打包：台麻那頁沒有日麻的程式，日麻那�
   const riichi = buildBundle(PAGES[1].entry).modules;
   assert.deepEqual(riichi.filter((m) => m.includes('/taiwan/')), []);
   assert.ok(riichi.includes('src/core/riichi/engine.js'));
-  assert.deepEqual(buildBundle(PAGES[0].entry).modules.filter((m) => /^src\/(view|runtime|browser)\/riichi\//.test(m)), []);
+  const taiwan = buildBundle(PAGES[0].entry).modules;
+  assert.deepEqual(taiwan.filter((m) => m.includes('/riichi/')), []);
+  assert.ok(taiwan.includes('src/core/taiwan/engine.js'));
+  for (const page of [taiwan, riichi]) assert.ok(!page.includes('src/di/packs.js'));
+  const [tw, jp] = PAGES.map(p => buildHtml(p));
+  assert.ok(tw.includes('omg-sandbox:settings') && !tw.includes('riichi-sandbox'));
+  assert.ok(jp.includes('riichi-sandbox') && !jp.includes('omg-sandbox:settings'));
 });
 
 test('從入口收集到瀏覽器需要的每一層，且不含 Node 專用模組', () => {

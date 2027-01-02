@@ -45,6 +45,10 @@ export class RiichiPainter {
       x.globalCompositeOperation = 'source-atop';
       x.fillStyle = '#d42a2a';
       x.fillRect(0, 0, TW, TH);
+      x.globalCompositeOperation = 'source-over';
+      x.beginPath();
+      x.arc(TW * 0.105, TH * 0.29, TW * 0.047, 0, Math.PI * 2);
+      x.fill();
     }
     this.prints.set(key, c);
     return c;
@@ -155,7 +159,26 @@ export class RiichiPainter {
     c.lineWidth = 1; c.strokeStyle = 'rgba(60,45,20,0.45)'; c.stroke();
     if (!back) c.drawImage(this.print(kind, t.kind === undefined && isRedFive(t.tile)), 0, lip, w, h - lip);
     if (t.glow) { c.lineWidth = 3; c.strokeStyle = 'rgba(255,190,40,0.9)'; roundRectPath(c, 2.5, lip + 2, w - 5, h - lip - 4, r); c.stroke(); }
+    if (t.matching) { c.fillStyle = '#36b9ec'; c.fillRect(5, h - 6, w - 10, 4); }
     if (t.mark) { c.lineWidth = 4; c.strokeStyle = '#ff7a3c'; roundRectPath(c, 2, lip + 1, w - 4, h - lip - 3, r); c.stroke(); }
+    if (!back && t.doraCount) {
+      const r = w * 0.115;
+      c.save();
+      c.translate(w - r - 2, lip + r + 2);
+      c.fillStyle = '#ffc641';
+      c.strokeStyle = '#804208';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(0, -r); c.lineTo(r, 0); c.lineTo(0, r); c.lineTo(-r, 0);
+      c.closePath(); c.fill(); c.stroke();
+      if (t.doraCount > 1) {
+        c.fillStyle = '#482500';
+        c.font = 'bold ' + Math.max(8, r * 1.55) + 'px sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(String(t.doraCount), 0, 0);
+      }
+      c.restore();
+    }
     if (t.dim) { roundRectPath(c, 0.5, 0, w - 1, h, r); c.fillStyle = 'rgba(15,22,32,0.45)'; c.fill(); }
     c.restore();
   }

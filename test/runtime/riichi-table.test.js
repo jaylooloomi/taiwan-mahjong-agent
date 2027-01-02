@@ -40,6 +40,21 @@ function open(script, { options = {}, bots = [quiet, quiet, quiet, quiet], ...o 
 }
 const JUNK = '147m 258p 369s ESWN';
 
+test('關掉自動理牌保留摸牌順序，重開還原，規則引擎的手牌不變', async () => {
+  const g = open({ hands: [JUNK], draws: '2m' }, { rules: { rounds: 1 } });
+  await g.mine();
+  assert.equal(g.table.frame()?.rounds, 1);
+  g.table.set({ autoSort: false });
+  const drawn = g.me().drawn;
+  g.table.discard(g.tile('1m'));
+  await g.until(() => g.me().discards.length === 1);
+  const rack = g.table.frame()?.obs.seats[0].hand;
+  assert.equal(rack?.at(-1), drawn);
+  assert.notDeepEqual(rack, g.me().hand);
+  g.table.set({ autoSort: true });
+  assert.deepEqual(g.table.frame()?.obs.seats[0].hand, g.me().hand);
+});
+
 test('輪到你：能打的牌都可以點、不能打別人的牌；打完換下家', async () => {
   const g = open({ hands: ['147m 258p 3691123s'], draws: '9m' });
   await g.mine();
@@ -156,6 +171,35 @@ test('碰、大明槓、暗槓：按了就成立，槓完摸嶺上牌', async ()
   assert.equal(both.table.discard(both.tile('1m')), false, '選槓的時候不能打牌');
   both.table.choose(0);
   await both.until(() => both.me().melds.length === 1);
+});
+
+test('不吃碰槓：取消暗槓選單，保留出牌與原有倒數，關掉後可再槓', async () => {
+  const g = open({ hands: ['CCCC FFF 147m 258p'], draws: 'F' }, { options: { timer: true } });
+  await g.mine();
+  g.table.press('kong');
+  g.clock.advance(1000);
+  const remaining = g.table.ask?.base;
+  g.table.set({ noCall: true });
+  assert.deepEqual(g.ids(), []);
+  assert.equal(g.table.choose(0), false);
+  assert.equal(g.table.press('kong'), false);
+  assert.ok(g.table.ask?.selectable.has(g.tile('1m')));
+  g.table.set({ noCall: false });
+  assert.equal(g.table.ask?.base, remaining);
+  assert.equal(g.table.press('kong'), true);
+  assert.equal(g.table.ask?.variants.length, 2);
+});
+
+test('不吃碰槓：能碰也能榮和時保留和牌機會', async () => {
+  const g = open({ hands: ['123m 456p 789s CC EE'], draws: '9m C' }, { options: { noCall: true } });
+  await g.mine();
+  g.table.discard(g.tile('9m'));
+  await g.mine();
+  assert.deepEqual(g.ids(), ['ron', 'pass']);
+  g.table.set({ noCall: false });
+  assert.deepEqual(g.ids(), ['pong', 'ron', 'pass']);
+  g.table.press('ron');
+  await g.until(() => g.table.screen?.type === 'win');
 });
 
 test('自動：自動和牌、不吃碰槓、自動摸切、代打', async () => {

@@ -147,6 +147,7 @@ export class HandEngine {
     if (!replacement && this.drawable <= 0) return this.endExhaustive();
     const p = this.players[seat], tile = replacement ? this.wall.tiles[--this.wall.tail] : this.wall.tiles[this.wall.head++];
     p.drawn = tile;
+    if (this.rules.furitenUntilDraw) p.passed = false;
     p.drawCount++;
     this.emit('draw', seat, tile, { fromBack: replacement });
     this.turn = { seat, mode: 'draw', replacement, lastTile: this.drawable === 0, first: !replacement && p.drawCount === 1 && !p.discards.length && this.untouched, forbidden: new Set() };
@@ -322,7 +323,7 @@ export class HandEngine {
     p.hand.sort(compareTiles);
     const first = this.untouched && !p.discards.length;
     p.discards.push({ tile, claimed: false, readyDeclared: ready, fromDrawn });
-    p.passed = false;
+    if (!this.rules.furitenUntilDraw) p.passed = false;
     p.ready.ippatsu = false;
     if (ready) {
       p.ready = { declared: true, double: first, ippatsu: true };

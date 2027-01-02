@@ -1,4 +1,4 @@
-// @ts-check
+﻿// @ts-check
 /** 日麻沙盒的瀏覽器入口：接上牌局流程、畫布、滑鼠、聲音和設定。主控台可以用 window.riichi */
 import { BOT_STYLE_NAMES, createBot } from '../../ai/riichi/bots.js';
 import { ModelBot, oneAtATime } from '../../ai/riichi/model/bot.js';
@@ -9,8 +9,10 @@ import { adviceView } from '../../view/riichi/advice.js';
 import { HEIGHT, WIDTH, buildScene, hitAt } from '../../view/riichi/scene.js';
 import { RiichiPainter } from '../../view/riichi/painter.js';
 import { loadModel } from './model.js';
+import { preferences, shortcut, switches } from './controls.js';
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
+import { DEFAULT_RULES } from '../../core/riichi/rules.js';
 const STORE = 'riichi-sandbox';
 /** 記得上次的設定；讀不到（無痕、file://）就用預設 */
 function load() { try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') ?? {}; } catch { return {}; } }
@@ -65,7 +67,7 @@ async function seat() {
 }
 
 const table = new RiichiTable({
-  bots: lineup(), options: { ...DEFAULT_OPTIONS, speed: settings.speed, timer: settings.timer, advice: settings.advice },
+  bots: lineup(), options: { ...DEFAULT_OPTIONS, ...preferences(saved), speed: settings.speed, timer: settings.timer, advice: settings.advice },
   onChange: () => { dirty = true; }, onEvents: sounds, onError: (e) => { $('error').textContent = `程式出錯：${e?.message ?? e}`; $('error').hidden = false; console.error(e); },
 });
 
@@ -147,7 +149,14 @@ function perform(act) {
   if (act.type === 'press') return table.press(act.id);
   if (act.type === 'choose') return table.choose(act.n);
   if (act.type === 'next') return table.next();
-  if (act.type === 'toggle') { table.set({ [act.key]: !(/** @type {any} */ (table.options)[act.key]) }); return true; }
+  if (act.type === 'toggle' && switches.includes(act.key)) {
+    const key=/** @type {typeof switches[number]} */ (act.key);
+    settings[key]=!table.options[key];
+    table.set({[key]:settings[key]});
+    $(key).checked=settings[key];
+    save();
+    return true;
+  }
   return false;
 }
 
@@ -164,10 +173,21 @@ painter.canvas.addEventListener('pointerdown', (e) => {
   dirty = true;
 });
 addEventListener('resize', resize);
-addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !/INPUT|SELECT|BUTTON/.test(/** @type {any} */ (e.target).tagName) && table.next()) e.preventDefault(); });
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (!$('panel').hidden) {
+    if (e.key==='Escape') { $('panel').hidden=true; $('gear').focus(); }
+    return;
+  }
+  if (e.target!==$('gear') && /INPUT|SELECT|BUTTON|SUMMARY/.test(/** @type {any} */ (e.target).tagName)) return;
+  if (e.target===$('gear') && (e.key==='Enter' || e.key===' ')) return;
+  if (e.key==='Enter' || e.key===' ') { if (table.next()) e.preventDefault(); return; }
+  if (perform(shortcut(e.key,table.ask))) e.preventDefault();
+});
 
 // ---------------------------------------------------------------- 設定
 function sync() {
+  for (const key of switches) $(key).checked=table.options[key];
   $('speed').value = String(settings.speed); $('timer').checked = settings.timer; $('sound').checked = settings.sound; $('rounds').value = String(settings.rounds);
   $('opponent').value = settings.opponent; $('helper').value = settings.helper; $('advise').checked = settings.advice;
   $('peek').checked = table.options.peek; $('auto').checked = table.options.autoPlay;
@@ -184,6 +204,7 @@ $('notice').addEventListener('click', () => notice(''));
 $('advise').addEventListener('change', () => { settings.advice = $('advise').checked; table.set({ advice: settings.advice }); layoutAdvice(); save(); });
 $('peek').addEventListener('change', () => table.set({ peek: $('peek').checked }));
 $('auto').addEventListener('change', () => table.set({ autoPlay: $('auto').checked }));
+for (const key of switches) $(key).addEventListener('change', () => perform({type:'toggle',key}));
 $('rounds').addEventListener('change', () => { settings.rounds = Number($('rounds').value); save(); });
 $('restart').addEventListener('click', () => { start({ seed: $('seed').value.trim() || undefined }); $('panel').hidden = true; });
 
@@ -192,8 +213,20 @@ function start({ seed = `${Date.now().toString(36)}`, rounds = settings.rounds, 
   $('error').hidden = true;
   $('seed').placeholder = `這一場：${seed}`;
   table.bots = lineup(); // 模型版記得這一場發生過的事，新的一場就換新的
-  void table.play({ seed, rules: { rounds }, ...rest });
+  void table.play({ seed, rules: { ...settings.rules, rounds }, ...rest });
 }
+
+const ruleKeys = /** @type {const} */ (["redFives","openTanyao","ippatsu","ura","kongDora","bust","extraRound","furitenUntilDraw"]);
+function configureRules(reset=false) {
+  settings.rules = Object.fromEntries(ruleKeys.map(key=>{
+    const value = settings.rules?.[key];
+    $(key).checked = reset || typeof value!=='boolean' ? DEFAULT_RULES[key] : value;
+    return [key,$(key).checked];
+  }));
+}
+configureRules();
+for (const key of ruleKeys) $(key).addEventListener('change',()=>{ settings.rules[key]=$(key).checked; save(); });
+$('resetRules').addEventListener('click',()=>{ configureRules(true); save(); });
 
 /** 給主控台、自動測試用 */
 /** @type {any} */ (globalThis).riichi = { table, start, settings, scene: () => scene, state: () => table.frame(), act: perform };

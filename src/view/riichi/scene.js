@@ -3,8 +3,9 @@
  * 日麻桌要畫什麼：純計算，不碰畫布。buildScene() 把牌局的資料排成一張一張的牌、文字、按鈕，painter.js 照著畫。
  * 版面和操作照雀魂：自己的手牌在最下面單擊出牌，按鈕在手牌上面，寶牌在左上角，中間的面板是點數和剩幾張。
  */
-import { isRedFive } from '../../core/riichi/tiles.js';
+import { countDora, isRedFive } from '../../core/riichi/tiles.js';
 import { kindOf } from '../../core/tiles.js';
+import { nameOfTile } from './advice.js';
 import { HEIGHT, TILE, WIDTH, at, distance, facing, project } from './camera.js';
 
 export { HEIGHT, WIDTH };
@@ -191,7 +192,7 @@ export function tipOf(a, ask) {
 
 /**
  * @param {any} f    RiichiTable.frame()
- * @param {{hover?:number|null, waits?:any, hoverKind?:number|null}} [ui]   滑鼠指著哪一張；打掉它（或現在）聽什麼
+ * @param {{hover?:number|null, waits?:any, hoverKind?:number|null, act?:any}} [ui]   滑鼠指著哪一張；打掉它（或現在）聽什麼
  */
 export function buildScene(f, ui = {}) {
   /** @type {Face3[]} */
@@ -246,7 +247,7 @@ export function buildScene(f, ui = {}) {
     for (const t of tiles) boxes.push(tileBox(s.seat, t.u, t.v, { tile: t.tile, pose: t.pose, tint: tintOf(t.tile) }));
     const show = s.hand, n = show ? show.length : s.concealedCount - (s.hasDrawnTile ? 1 : 0), left = Math.min(-(n / 2) - 0.3, right - n - 1.45);
     for (let i = 0; i < n; i++) boxes.push(tileBox(s.seat, left + i + 0.5, HAND, show ? { tile: show[i], tint: tintOf(show[i]) } : { pose: 'stand' }));
-    if (s.hasDrawnTile) boxes.push(tileBox(s.seat, left + n + 0.9, HAND, show && s.drawn !== null ? { tile: s.drawn } : { pose: 'stand' }));
+    if (s.hasDrawnTile) boxes.push(tileBox(s.seat, left + n + 0.9, HAND, show && s.drawn !== null ? { tile: s.drawn, tint: tintOf(s.drawn) } : { pose: 'stand' }));
   }
   boxes.sort((a, b) => b.far - a.far);
 
@@ -259,20 +260,50 @@ export function buildScene(f, ui = {}) {
   // 左上角：寶牌指示牌五格、本場、立直棒
   hud.push({ type: 'box', x: 14, y: 12, w: 214, h: 92, fill: COLOR.panel, r: 10 });
   for (let i = 0; i < 5; i++) hud.push({ type: 'tile', x: HUD.dora.x + i * HUD.dora.step, y: HUD.dora.y, w: HUD.dora.w, h: HUD.dora.h, tile: obs.dora[i] ?? null, back: i >= obs.dora.length });
+  const firstPlayable = hud.length;
   hud.push({ type: 'text', ...HUD.honba, text: `本場 ${obs.match.honba}`, color: '#e8e2d0' }, { type: 'text', ...HUD.deposits, text: `立直棒 ${obs.match.deposits}`, color: '#e8e2d0' });
+
+  hud.push({ type: 'text', x: 121, y: 122, text: f.rounds === 1 ? '四人東風戰' : '四人半莊戰', color: COLOR.gold, size: 17, bold: true, align: 'center' });
 
   // 自己的手牌
   const mine = myTiles(me), choosing = ask && ask.mode !== 'variants' && ask.req.kind === 'turn';
+  if (!screen && !f.over) {
+    const chip = { x: 14, y: 141, w: 214, h: 34 };
+    const selected = mine.hand.find(t => t.tile === ui.hover);
+    const compare = ui.act?.type === 'scores';
+    hits.push({ ...chip, act: { type: 'scores' } });
+    hud.push({ type: 'box', ...chip, h: compare ? 115 : chip.h, fill: COLOR.panel, r: 9 });
+    let label = '移入查看點差';
+    if (selected) {
+      // A claimed discard and its corresponding meld share one physical ID.
+      const visible = new Set([...mine.hand.map(t => t.tile), ...obs.dora]);
+      for (const s of seats) {
+        for (const d of s.discards) visible.add(d.tile);
+        for (const m of s.melds) for (const id of m.tiles) visible.add(id);
+      }
+      const count = [...visible].filter(id => kindOf(id) === kindOf(selected.tile)).length;
+      label = nameOfTile(selected.tile) + '　已見 ' + count + ' / 4';
+    }
+    hud.push({ type: 'text', x: 121, y: 164, text: compare ? '與自家點差' : label, size: 16, color: compare ? COLOR.gold : '#b9d9eb', bold: true, align: 'center' });
+    if (compare) {
+      const points = obs.match.points;
+      for (const s of seats) {
+        const y = 185 + s.seat * 20, delta = points[s.seat] - points[0];
+        hud.push({ type: 'text', x: 28, y, text: WINDS[s.wind] + '家', size: 15, color: s.seat ? '#e8e2d0' : COLOR.gold },
+          { type: 'text', x: 210, y, text: s.seat ? signed(delta) : num(points[0]), size: 16, align: 'right', bold: true, color: delta > 0 ? '#ffa78b' : delta < 0 ? '#8fdfcf' : COLOR.gold });
+      }
+    }
+  }
   for (const t of mine.hand) {
     const ok = !!choosing && ask.selectable.has(t.tile), up = ui.hover === t.tile && ok ? 16 : 0;
-    hud.push({ type: 'tile', x: t.x, y: MINE.y - up, w: MINE.w, h: MINE.h, tile: t.tile, dim: !!choosing && !ok, glow: dora.has(kindOf(t.tile)) || isRedFive(t.tile), mark: ask?.mode === 'ready' && ok });
+    hud.push({ type: 'tile', x: t.x, y: MINE.y - up, w: MINE.w, h: MINE.h, tile: t.tile, dim: !!choosing && !ok, mark: ask?.mode === 'ready' && ok, matching: kindOf(t.tile) === hoverKind });
     hits.push({ x: t.x, y: MINE.y - 16, w: MINE.w, h: MINE.h + 26, act: { type: 'tile', tile: t.tile, ok } });
   }
   for (const m of mine.melds) hud.push({ type: 'tile', x: m.x, y: m.y, w: m.w, h: m.h, tile: m.tile, back: m.down, side: m.side });
 
   // 左下角的自動開關
-  [['autoWin', '自動和牌'], ['noCall', '不吃碰槓'], ['autoDrop', '自動摸切']].forEach(([key, label], i) => {
-    const y = 612 + i * 33;
+  [['autoSort', '自動理牌'], ['autoWin', '自動和牌'], ['noCall', '不吃碰槓'], ['autoDrop', '自動摸切']].forEach(([key, label], i) => {
+    const y = 579 + i * 33;
     hud.push({ type: 'toggle', x: 12, y, w: 126, h: 28, label, on: f.options[key] });
     hits.push({ x: 12, y, w: 126, h: 28, act: { type: 'toggle', key } });
   });
@@ -318,8 +349,20 @@ export function buildScene(f, ui = {}) {
     const [x, y] = c.seat < 0 ? [640, 300] : SHOUTS[c.seat];
     hud.push({ type: 'shout', x, y, text: c.text, scale: 1 + 0.6 * (1 - between(t / 160)), alpha: between((1200 - t) / 300), hot: /和|自摸|立直/.test(c.text) });
   }
+  markDora(hud, firstPlayable, obs.dora);
   if (screen) results(f, hud, hits);
   return { ground, boxes, marks, hud, hits };
+}
+
+/** 金色標記只算指示牌，赤五另有紅點。背面與指示牌本身不加標記。
+ * @param {any[]} hud @param {number} start @param {number[]} indicators */
+function markDora(hud, start, indicators) {
+  for (const t of hud.slice(start)) {
+    if (t.type !== 'tile' || t.back) continue;
+    const id = t.kind === undefined ? t.tile : t.kind * 4;
+    t.doraCount = countDora([id], indicators);
+    t.glow = t.doraCount > 0 || (t.kind === undefined && isRedFive(id));
+  }
 }
 
 /** 胡牌、點數變動、最後名次 @param {any} f @param {any[]} hud @param {Hit[]} hits */
@@ -332,6 +375,7 @@ function results(f, hud, hits) {
     text(1074, 108, s.winType === 'tsumo' ? '自摸' : `${s.winType === 'robKong' ? '搶槓' : '榮和'}　${f.names[s.loser]} 放銃`, 24, '#ff9d7a', 'right', true);
     const melds = s.hand.melds.map((/** @type {any} */ m) => meldTiles(m, win.seat)), wide = rest.length * w + 14 + w + melds.reduce((/** @type {number} */ n, /** @type {any[]} */ m) => n + 14 + m.reduce((a, t) => a + (t.stacked ? 0 : t.side ? h : w), 0), 0);
     let x = 640 - wide / 2;
+    const firstTile = hud.length;
     for (const tile of rest) { hud.push({ type: 'tile', x, y: 140, w, h, tile }); x += w; }
     x += 14;
     hud.push({ type: 'tile', x, y: 140, w, h, tile: won, mark: true });
@@ -341,6 +385,7 @@ function results(f, hud, hits) {
       let last = x;
       for (const t of m) { if (t.stacked) hud.push({ type: 'tile', x: last, y: 140 + h - 2 * w, w, h, tile: t.tile, side: true }); else { last = x; hud.push({ type: 'tile', x, y: 140 + h - (t.side ? w : h), w, h, tile: t.tile, back: t.down, side: t.side }); x += t.side ? h : w; } }
     }
+    markDora(hud, firstTile, [...s.dora, ...s.ura]);
     for (const [label, ids, left] of /** @type {[string, number[], number][]} */ ([['寶牌', s.dora, 206], ['裏寶牌', s.ura, 520]])) {
       text(left, 249, label, 18, '#b9c6d2');
       for (let i = 0; i < 5; i++) hud.push({ type: 'tile', x: left + 66 + i * 34, y: 222, w: 32, h: 43, tile: ids[i] ?? null, back: ids[i] === undefined });

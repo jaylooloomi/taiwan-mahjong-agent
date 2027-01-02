@@ -29,6 +29,20 @@ const can = (/** @type {HandEngine} */ e, /** @type {number} */ seat, /** @type 
 // 四家都聽 5p 之類的共用配牌：座位 1、2、3 都是斷么、聽 5p
 const WAIT_5P = ['234m 678m 234s 46p 88p', '234m 678m 678s 46p 22p', '345m 567m 345s 46p 66s'];
 
+test('同巡振聽可設定到下次摸牌，吃牌後打牌不會提早解除', () => {
+  for (const furitenUntilDraw of [false, true]) {
+    const e = deal({ hands: ['', WAIT_5P[0]], draws: '5p 9s 9s 9s 1m' }, {rules:{furitenUntilDraw}});
+    drop(e, 0, '5p');
+    assert.ok(can(e, 1, 'ron'));
+    answer(e, {1:{type:'chow', base:kindFromLabel('4p')}});
+    drop(e, 1, '8p');
+    answer(e);
+    assert.equal(e.players[1].passed, furitenUntilDraw);
+    for (const seat of [2,3,0]) { drop(e, seat, '9s'); answer(e); }
+    assert.equal(e.players[1].passed, false);
+  }
+});
+
 test('一炮三響：三家都算，本場與立直棒只給放槍者最近的下家', () => {
   const run = (/** @type {any} */ o) => {
     const x = deal({ hands: ['19m 1234s EESSWW 5p', ...WAIT_5P], draws: '9s' }, o);

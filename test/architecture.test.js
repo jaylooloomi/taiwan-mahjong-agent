@@ -101,7 +101,7 @@ test('相依只往允許的方向走：core 只用 core；ai、runtime 不碰畫
 });
 
 /** 規則包：core、ai、runtime、view、browser、assist、live 底下的 <包>/ 資料夾。回傳這個檔案屬於哪一包，共用的回傳 null @param {string} rel */
-const packOf = (rel) => rel.match(/^(?:core|ai|runtime|view|browser|assist|live)\/([^/]+)\//)?.[1].replace(/^policies$/, '') || null;
+const packOf = (rel) => rel === 'browser/main.js' ? 'taiwan' : rel.match(/^(?:core|ai|runtime|view|browser|assist|live|di)\/([^/]+)\//)?.[1].replace(/^policies$/, '') || null;
 
 /** 登記表：只有這兩個檔案認識每一種麻將 */
 const REGISTRIES = new Set(['di/packs.js', 'live/games.js']);

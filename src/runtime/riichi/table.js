@@ -42,13 +42,14 @@ export const PACE = Object.freeze({ deal: 900, draw: 220, think: 650, claim: 500
  * @property {boolean} timer      有沒有時間限制
  * @property {boolean} peek       看四家手牌
  * @property {boolean} autoPlay   電腦替你打
+ * @property {boolean} autoSort   自動理牌
  * @property {boolean} autoWin    自動和牌
  * @property {boolean} noCall     不吃碰槓
  * @property {boolean} autoDrop   自動摸切
  * @property {boolean} advice     輪到你時顯示打牌建議
  */
 /** @type {Readonly<Options>} */
-export const DEFAULT_OPTIONS = Object.freeze({ speed: 1, timer: true, peek: false, autoPlay: false, autoWin: false, noCall: false, autoDrop: false, advice: false });
+export const DEFAULT_OPTIONS = Object.freeze({ speed: 1, timer: true, peek: false, autoPlay: false, autoSort: true, autoWin: false, noCall: false, autoDrop: false, advice: false });
 
 const LABELS = Object.freeze({ chow: '吃', pong: '碰', kong: '槓', ready: '立直', ron: '和', tsumo: '自摸', abort: '流局', pass: '跳過' });
 const CALLS = Object.freeze({ chow: '吃', pong: '碰', kong: '槓', concealedKong: '槓', addedKong: '槓' });
@@ -68,6 +69,8 @@ export class RiichiTable {
     this.turnOf = 0;
     /** @type {Match|null} */
     this.match = null;
+    /** @type {number[]} 畫面牌序，獨立於規則引擎 */
+    this.rack = [];
     /** @type {Ask|null} */
     this.ask = null;
     /** @type {((a:any)=>void)|null} */
@@ -135,6 +138,7 @@ export class RiichiTable {
   /** @private @param {number} id @param {Match} match */
   async playHand(id, match) {
     const hand = match.startHand();
+    this.rack = [];
     this.bank = BANK_MS;
     this.revealed = false;
     this.flying = null;
@@ -190,6 +194,10 @@ export class RiichiTable {
 
   /** 牌局事件 → 喊出來的字、飛牌；再交給外面放聲音 @private @param {any} hand */
   emit(hand) {
+    // 不理牌時，保留還在手中的牌序，手切後把摸進的那張留在最右側。
+    const held = hand.players[ME].hand;
+    const kept = this.rack.filter(id => held.includes(id));
+    this.rack = this.options.autoSort ? [...held] : kept.concat(held.filter((/** @type {number} */ id) => !kept.includes(id)));
     const events = hand.drainEvents(), at = this.clock.now();
     for (const e of events) {
       if (e.type === 'discard') { this.flying = { seat: e.seat, tile: e.tile, from: e.data.fromDrawn ? 'drawn' : 'hand', at }; if (e.data.ready) this.call(e.seat, '立直'); }
@@ -234,17 +242,24 @@ export class RiichiTable {
 
   /** @private @param {any} req */
   begin(req) {
+    this.ask = { req, mode: 'main', buttons: this.buttonsFor(req), variants: [], selectable: this.tiles(req, false), base: TURN_MS };
+    this.onChange();
+  }
+
+  /** 不吃碰槓時仍要能選擇和牌、立直和九種九牌。 @private @param {any} req */
+  buttonsFor(req) {
     const has = (/** @type {(o:any)=>boolean} */ f) => req.options.some(f), ids = [];
-    if (has((o) => o.type === 'chow')) ids.push('chow');
-    if (has((o) => o.type === 'pong')) ids.push('pong');
-    if (has((o) => /kong/i.test(o.type))) ids.push('kong');
+    if (!this.options.noCall) {
+      if (has((o) => o.type === 'chow')) ids.push('chow');
+      if (has((o) => o.type === 'pong')) ids.push('pong');
+      if (has((o) => /kong/i.test(o.type))) ids.push('kong');
+    }
     if (has((o) => o.ready)) ids.push('ready');
     if (has((o) => o.type === 'abort')) ids.push('abort');
     if (has((o) => o.type === 'ron')) ids.push('ron');
     if (has((o) => o.type === 'tsumo')) ids.push('tsumo');
     if (ids.length) ids.push('pass');
-    this.ask = { req, mode: 'main', buttons: ids.map((id) => ({ id, label: LABELS[/** @type {keyof typeof LABELS} */ (id)] })), variants: [], selectable: this.tiles(req, false), base: TURN_MS };
-    this.onChange();
+    return ids.map((id) => ({ id, label: LABELS[/** @type {keyof typeof LABELS} */ (id)] }));
   }
 
   /** @private @param {any} req @param {boolean} ready @returns {Set<number>} */
@@ -325,9 +340,15 @@ export class RiichiTable {
 
   /** 改設定；等你決定時打開代打或自動，馬上接手 @param {Partial<Options>} patch */
   set(patch) {
+    const before = this.options.noCall;
     Object.assign(this.options, patch);
+    if (patch.autoSort && this.match?.hand) this.rack = [...this.match.hand.players[ME].hand];
     const ask = this.ask;
     if (ask && this.answer && this.match) {
+      if (before !== this.options.noCall) {
+        ask.buttons = this.buttonsFor(ask.req);
+        if (ask.mode === 'variants') { ask.mode = 'main'; ask.variants = []; }
+      }
       const obs = this.match.observe(ME), act = this.options.autoPlay ? this.bots[ME].decide(obs, ask.req, this.match) : this.automatic(obs, ask.req);
       // 模型打法要等它算完：先把這一題收走，免得算到一半你又自己打了
       if (act?.then) { const done = this.answer; this.answer = null; act.then(done, this.onError); }
@@ -370,8 +391,9 @@ export class RiichiTable {
     const match = this.match, hand = match?.hand;
     if (!match || !hand) return null;
     const obs = match.observe(this.options.peek ? -1 : ME), r = hand.result;
+    if (!this.options.autoSort && !r) obs.seats[ME].hand = [...this.rack];
     // 局末亮牌：胡的人、聽牌的人（observe 已經處理）；亮之前先蓋著
     if (r && !this.revealed && !this.options.peek) for (const s of obs.seats) if (s.seat !== ME) { s.hand = null; s.drawn = null; }
-    return { obs, points: match.points, now: this.clock.now(), ask: this.ask, advice: this.advice(), bank: this.bank, options: { ...this.options }, calls: this.calls, flying: this.flying, screen: this.screen, over: !!r, revealed: this.revealed, doraKinds: hand.doraIndicators.map((id) => doraOf(kindOf(id))), names: this.names, seed: this.seed };
+    return { obs, rounds: match.rules.rounds, points: match.points, now: this.clock.now(), ask: this.ask, advice: this.advice(), bank: this.bank, options: { ...this.options }, calls: this.calls, flying: this.flying, screen: this.screen, over: !!r, revealed: this.revealed, doraKinds: hand.doraIndicators.map((id) => doraOf(kindOf(id))), names: this.names, seed: this.seed };
   }
 }

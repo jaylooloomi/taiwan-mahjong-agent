@@ -42,6 +42,7 @@
     #gear, #panel { z-index: 2; }
     button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #ffd76a; outline-offset: 2px; }
     #panel {
+      max-height: calc(100vh - 80px); overflow-y: auto; box-sizing: border-box;
       position: fixed; top: 64px; right: 12px; width: 280px; padding: 16px; border-radius: 12px; background: rgba(16, 27, 41, 0.97);
       border: 1px solid #c9a45a; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); font-size: 15px;
     }
@@ -82,10 +83,30 @@
     <label>打牌建議<input id="advise" type="checkbox"></label>
     <label>看四家手牌<input id="peek" type="checkbox"></label>
     <label>電腦代打<input id="auto" type="checkbox"></label>
+    <details>
+      <summary>牌桌開關與快捷鍵</summary>
+      <label>自動理牌<input id="autoSort" type="checkbox"></label>
+      <label>自動和牌<input id="autoWin" type="checkbox"></label>
+      <label>不吃碰槓<input id="noCall" type="checkbox"></label>
+      <label>自動摸切<input id="autoDrop" type="checkbox"></label>
+      <p>牌桌開關會保留到下次練習。關閉設定後可用 C 吃、P 碰、K 槓、R 立直、W 和牌、Esc 跳過或返回，數字鍵選擇吃槓組合。</p>
+    </details>
     <hr>
     <label>新的一場
       <select id="rounds"><option value="1">東風戰</option><option value="2">半莊</option></select>
     </label>
+    <details>
+      <summary>自訂規則（下一場生效）</summary>
+      <label>赤寶牌（各一張）<input type="checkbox" id="redFives"></label>
+      <label>食斷<input type="checkbox" id="openTanyao"></label>
+      <label>一發<input type="checkbox" id="ippatsu"></label>
+      <label>裏寶牌<input type="checkbox" id="ura"></label>
+      <label>槓寶牌<input type="checkbox" id="kongDora"></label>
+      <label>擊飛<input type="checkbox" id="bust"></label>
+      <label>延長戰<input type="checkbox" id="extraRound"></label>
+      <label>同巡振聽至摸牌<input type="checkbox" id="furitenUntilDraw"></label>
+      <button type="button" id="resetRules">還原規則</button>
+    </details>
     <label>種子<input id="seed" type="text" autocomplete="off"></label>
     <button id="restart" type="button">重新開始</button>
     <p>同一個種子永遠是同一副牌山。純學術研究與練習用，切勿用於真實賭博。</p>

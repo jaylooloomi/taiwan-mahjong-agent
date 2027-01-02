@@ -130,6 +130,19 @@ public static class OmgCap {
     }
     return target;
   }
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  public static string Hover(long hwnd,int x,int y,string title,bool click) {
+    var top=new IntPtr(hwnd);
+    var p=new POINT(); p.X=x; p.Y=y;
+    if(GetForegroundWindow()!=top || TitleOf(top)!=title || !ClientToScreen(top,ref p)
+       || GetAncestor(WindowFromPoint(p),2)!=top) return "err focus";
+    if (!click) return SetCursorPos(p.X,p.Y) ? "ok" : "err move";
+    POINT cursor;
+    if (!GetCursorPos(out cursor) || cursor.X!=p.X || cursor.Y!=p.Y) return "err cursor";
+    return Click(hwnd,x,y,title);
+  }
   public static string Click(long hwnd, int x, int y, string title) {
     var top = new IntPtr(hwnd);
     if (!IsWindow(top)) return "err gone";
@@ -188,6 +201,9 @@ while ($true) {
       [Console]::Out.WriteLine([OmgCap]::Find($line.Substring(5)))
     } elseif ($p[0] -eq 'pick') {
       [Console]::Out.WriteLine([OmgCap]::Pick([long]$p[1], $line.Substring($p[0].Length + $p[1].Length + 2)))
+    } elseif ($p[0] -eq 'hover' -or $p[0] -eq 'hoverClick') {
+      $q = $line.Split(' ', 5)
+      [Console]::Out.WriteLine([OmgCap]::Hover([long]$q[1], [int]$q[2], [int]$q[3], $q[4], ($q[0] -eq 'hoverClick')))
     } elseif ($p[0] -eq 'click') {
       # 標題裡可能有空白：第五段開始全部都是標題
       $q = $line.Split(' ', 5); $title = ''; if ($q.Length -ge 5) { $title = $q[4] }

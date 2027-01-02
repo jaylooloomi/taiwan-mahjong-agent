@@ -25,6 +25,7 @@ export const DEFAULT_RULES = Object.freeze({
   multipleRon: 3,             // 同時最多幾家胡同一張：1 = 只有最近的下家、2 = 三家胡就流局、3 = 都算
   robConcealedKong: true,     // 國士無雙可以搶暗槓
   forbidSwapCalling: true,    // 禁止食替
+  furitenUntilDraw: false,    // 同巡振聽維持到自己摸牌，吃碰後出牌仍不解除
   abortiveDraws: true,        // 途中流局：九種九牌、四風連打、四家立直、四槓散了
   nagashiMangan: true,        // 流局滿貫
   liability: true,            // 包牌：大三元、大四喜

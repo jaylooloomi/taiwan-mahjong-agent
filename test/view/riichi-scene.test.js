@@ -71,6 +71,23 @@ async function asked(script) {
   return { table, clock };
 }
 
+test('重複指示牌的金標記與赤五分開，指示牌不標', async () => {
+  const { table } = await asked({ hands: ['234m 678m 234s 46p 88p'], draws: 'E' });
+  const f = table.frame();
+  f.obs.dora = [4, 5]; // 兩張二萬
+  const tiles = buildScene(f).hud.filter(t => t.type === 'tile');
+  assert.equal(tiles[0].doraCount, undefined);
+  assert.equal(tiles.find(t => t.tile != null && kindOf(t.tile) === 2).doraCount, 2);
+  assert.equal(tiles.find(t => t.tile != null && kindOf(t.tile) === 3).doraCount, 0);
+  f.obs.seats[0].hand[0] = 16;
+  const red = () => buildScene(f).hud.find(t => t.type === 'tile' && t.tile === 16);
+  assert.equal(red().glow, true);
+  assert.equal(red().doraCount, 0);
+  f.obs.dora = [12];
+  assert.equal(red().doraCount, 1);
+  table.stop();
+});
+
 test('點得到：每張手牌、每個按鈕中間點下去就是它；立直時不能打的標出來', async () => {
   const { table } = await asked({ hands: ['234m 678m 234s 46p 88p'], draws: 'E' });
   const f = table.frame(), s = buildScene(f);
@@ -129,4 +146,17 @@ test('役很多也放得下；役滿、包牌寫得出來', () => {
   assert.match(t, /役滿/);
   assert.match(t, /對家 包牌/);
   assert.equal(kindOf(0), 0);
+});
+
+test('日麻桌點差與同牌提示只計算公開牌及自家手牌', async () => {
+  const { table } = await asked({ hands: ['234m 678m 234s 46p 88p'], draws: 'E' });
+  const f = table.frame();
+  const scores = hitAt(buildScene(f).hits, 120, 158);
+  assert.equal(scores.type, 'scores');
+  assert.equal(buildScene(f, { act: scores }).hud.filter(t => t.text === '±0').length, 3);
+  const hover = f.obs.seats[0].hand.find((/** @type {number} */ id) => kindOf(id) === 16);
+  const { hud } = buildScene(f, { hover, hoverKind: 16 });
+  assert.equal(hud.filter(t => t.matching).length, 2);
+  assert.ok(hud.some(t => t.text === '八筒　已見 2 / 4'));
+  table.stop();
 });

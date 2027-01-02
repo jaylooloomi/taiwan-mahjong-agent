@@ -7,8 +7,8 @@ import { replayCues, replayMusic } from '../audio/cues.js';
 import { LiveSound, ReplaySound } from '../audio/director.js';
 import { AudioEngine, DEFAULT_SOUND_SETTINGS } from '../audio/engine.js';
 import { Container } from '../di/container.js';
-import { DEFAULT_GAME, packOf } from '../di/packs.js';
-import { registerCore, registerHeadless, registerRendered } from '../di/profiles.js';
+import { TAIWAN as PACK } from '../di/taiwan/pack.js';
+import { registerPack, registerHeadless, registerRendered } from '../di/setup.js';
 import { TOKENS, viewToken } from '../di/tokens.js';
 import { CanvasView } from '../view/canvas-view.js';
 import { buildScene, groundTruth } from '../view/scene.js';
@@ -19,7 +19,7 @@ import { VideoComparer, VideoFrames, describe, summarize } from './video-compare
 /** @typedef {import('../runtime/event-log.js').MemoryEventLog} MemoryEventLog */
 
 /** 這一頁玩的是哪一種麻將 */
-const PACK = packOf(DEFAULT_GAME), { scripts: SCRIPTS, scriptById } = PACK.replay;
+const { scripts: SCRIPTS, scriptById } = PACK.replay;
 
 const STORAGE_KEY = 'omg-sandbox:settings';
 /** 實戰模式：點兩下出牌的最短間隔（毫秒） */
@@ -127,7 +127,7 @@ window.addEventListener('keydown', unlockAudio, { capture: true });
 // ------------------------------------------------------------ DI 組裝
 
 const container = new Container();
-registerCore(container, {
+registerPack(PACK, container, {
   mode: settings.mode,
   seed: settings.seed,
   humanSeat: 0,
