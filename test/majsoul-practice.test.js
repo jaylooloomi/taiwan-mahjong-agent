@@ -21,6 +21,7 @@ test('actual Standard chow, dimmed kuikae and live post-call discard',t=>{
   if(![source,...files].every(p=>existsSync(p))) return t.skip();
   const model=trainTable();
   const [before,after,river,raised]=files.map(p=>readTable({...loadPng(p),video:true},model));
+  assert.equal(before.status.seatWind,'S');
   const a=choose(before);
   assert.equal(a.source,'standard');
   assert.deepEqual(a.consume,['5s','6s']);

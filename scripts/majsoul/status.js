@@ -207,6 +207,19 @@ export function readStatus(img, model) {
       .filter(v => v !== null);
     if (candidates.length >= 2 && new Set(candidates).size === 1) {
       seats.forEach((seat,i) => { seatWinds[seat] = winds[(candidates[0]+i)%4]; });
+    } else if (seatWinds.self===null) {
+      // Four-player practice marks East with a solid red wind plate.
+      const dealer=windBoxes.map(([x,y])=>{
+        let red=0;
+        for(let j=y;j<y+14;j++) for(let i=x;i<x+21;i++) {
+          const p=(j*img.width+i)*4;
+          if(img.data[p]>110 && img.data[p]-img.data[p+1]>75) red++;
+        }
+        return red>95;
+      });
+      const self=(4-dealer.indexOf(true))%4;
+      if(dealer.filter(Boolean).length===1 && candidates.every(n=>n===self))
+        seats.forEach((seat,i)=>{seatWinds[seat]=winds[(self+i)%4];});
     }
   }
   return {
